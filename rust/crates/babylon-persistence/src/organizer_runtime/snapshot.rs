@@ -6,12 +6,14 @@ use super::{
 use crate::national_economy::NationalGamePolicy;
 
 use super::{
-    collection_preview, material_preview, AbroadPage, HoldingPage, LandPage,
-    OrganizerCollectionPreview, PrisonsPage,
+    collection_preview, material_preview, AbroadPage, CompanyThere, ContradictionsPage,
+    HoldingPage, LandPage, MeetingDone, NationsPage, OrganizationLocal, OrganizerCollectionPreview,
+    PaidStriker, PeopleThere, PrisonsPage, StruckWorkplace, WorkplaceWalkout,
 };
 
 use babylon_practice_contract::{
-    CountyReviewProjection, OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
+    CountyPayments, CountyReviewProjection, OrganizerCommand, OrganizerCommitment,
+    OrganizerPreview, OrganizerStrikeCall, OrganizerView,
 };
 
 use postgres::{GenericClient, IsolationLevel};
@@ -35,12 +37,15 @@ use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::{
-    EngagementCard, EngagementResult, EngagementStateSide, OrganizerChoice,
+    EngagementCard, EngagementFaction, EngagementResult, EngagementStateSide, FactionTarget,
+    OrganizerChoice,
 };
 use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
+use babylon_tick::roster_graph;
 use postgres::Row;
 use std::collections::BTreeSet;
 
+use super::county_debt;
 use super::strike_fund::ClosedFundReceipts;
 use crate::national_economy::government::CountyGovernmentPage;
 
@@ -149,6 +154,44 @@ pub struct OrganizerSnapshot {
     /// own, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holding: Option<HoldingPage>,
+    /// The organization's own contradictions as the game measured them at the last close (ADR422). Absent on a
+    /// disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contradictions: Option<ContradictionsPage>,
+    /// The locals the organization holds, in the order of their workplaces (ADR423). Empty on a disclosure made
+    /// from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locals: Vec<OrganizationLocal>,
+    /// The partners that stand in one coalition with the organization, by their ids, in ascending order (ADR423).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allies: Vec<u64>,
+    /// Employment and transfer coverage at our workplace and each measured county target (ADR425).
+    /// Includes workplaces with zero workers. Absent on the wire before the first close, for a world
+    /// without the class layer, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people_there: Vec<PeopleThere>,
+    /// Whose the workplaces are that the organization knows from the inside (ADR570 S8). Empty in a world without
+    /// companies, and on a disclosure made from a register alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companies_there: Vec<CompanyThere>,
+    /// The most recent walkout for each workplace we can call at, from the same close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walkouts: Vec<WorkplaceWalkout>,
+    /// What our standing strike asks for in a year at each workplace it stands at, and what stoppages there have cost the
+    /// employer, as the rule weighs them. Absent while no call stands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standing_asks: Vec<StruckWorkplace>,
+    /// What the organization's meeting of the period that closed did. Absent before the first close, and for a
+    /// campaign that keeps no organization book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting_done: Option<MeetingDone>,
+    /// The members our strike fund paid within the year. Empty on the wire where it paid nobody.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paid_strikers: Vec<PaidStriker>,
+    /// Who lives in the county by nation, and what the settler program took and paid (ADR480). Absent for a world
+    /// that counts no nation, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nations: Option<NationsPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -156,7 +199,7 @@ pub struct OrganizerSnapshot {
     pub engagement: Option<OrganizerEngagementOffer>,
 }
 
-/// How one fight with the State ended (Contact), from the period's journal.
+/// How one fight ended (Contact), from the period's journal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerFight {
@@ -164,6 +207,12 @@ pub struct OrganizerFight {
     /// The H3 cell index of the hex it was fought at.
     pub site: u64,
     pub result: EngagementResult,
+    /// Whether the militia was on the other side, and not the State (ADR481).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub militia: bool,
+    /// Whether we went to it (ADR507).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sought: bool,
 }
 
 /// What an engagement at one site would be dealt in the next period (Contact): the movement's
@@ -177,6 +226,9 @@ pub struct OrganizerEngagementOffer {
     pub deck: Vec<EngagementCard>,
     pub deck_digest: [u8; 32],
     pub state: EngagementStateSide,
+    /// The militia, where we can go to it instead of to the State (ADR507).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sought: Option<EngagementFaction>,
     pub key: [u8; 32],
 }
 
@@ -188,6 +240,7 @@ impl From<EngagementOffer> for OrganizerEngagementOffer {
             deck: offer.deck,
             deck_digest: offer.deck_digest,
             state: offer.state,
+            sought: offer.sought,
             key: offer.key,
         }
     }
@@ -258,6 +311,30 @@ fn disclose_register_facts(
     super::state_nodes::disclose(view, config, register);
 }
 
+fn county_payments(snapshot: &OrganizerSnapshot) -> Option<CountyPayments> {
+    snapshot.county_review.as_ref()?.debt.as_ref()?.payments
+}
+
+fn disclose_totals(snapshot: &mut OrganizerSnapshot, payments: Option<CountyPayments>) {
+    let payments = payments.filter(|p| p.period == snapshot.view.period);
+    if let Some(debt) = snapshot
+        .county_review
+        .as_mut()
+        .and_then(|review| review.debt.as_mut())
+    {
+        debt.payments = payments;
+    }
+}
+
+fn disclose_payments(snapshot: &mut OrganizerSnapshot, closed: Option<&ClosedFundReceipts>) {
+    let payments = closed.and_then(|close| close.county);
+    disclose_totals(snapshot, payments);
+    if let Some(page) = &mut snapshot.government {
+        let spending = closed.and_then(|close| close.spending.as_ref());
+        county_debt::disclose_page(page, payments, spending);
+    }
+}
+
 /// Bind received aid disclosures to the exact authenticated material register.
 pub(crate) fn aid_snapshot_matches(
     catalog: &MaterialCatalog,
@@ -287,6 +364,10 @@ pub(crate) fn aid_snapshot_matches(
     super::strike_fund::carry_forecast(&mut expected_view, &snapshot.view);
     super::strike_fund::carry_pay_cuts(&mut expected_view, &snapshot.view);
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
+    let mut county = super::county_review::projection(catalog, register, journal)?;
+    if let Some(debt) = county.as_mut().and_then(|review| review.debt.as_mut()) {
+        debt.payments = county_payments(snapshot).filter(|p| p.period == register.completed_tick());
+    }
     Ok(encounters_match
         && expected_view == snapshot.view
         && material_preview::projections(catalog, register.state(), config, state.period)?
@@ -299,12 +380,22 @@ pub(crate) fn aid_snapshot_matches(
             == snapshot.pending_aid
         && aid_history(journal, &expected_view) == snapshot.aid_resolutions
         && fight_history(journal, &expected_view) == snapshot.fights
-        && super::county_review::projection(catalog, register, journal)? == snapshot.county_review)
+        && super::meeting_done::read(journal, expected_view.period) == snapshot.meeting_done
+        && super::paid_strikers::read(state) == snapshot.paid_strikers
+        && super::contradictions::standing_asks(register, standing_calls(&expected_view))?
+            == snapshot.standing_asks
+        && county == snapshot.county_review)
+}
+
+/// The calls of the standing strike that `view` tells of, the first one first (ADR506).
+fn standing_calls(view: &OrganizerView) -> impl Iterator<Item = OrganizerStrikeCall> + '_ {
+    let first = view.strike.and_then(|notice| notice.call);
+    first.into_iter().chain(view.strike_spread.iter().copied())
 }
 
 /// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
 /// period's committed receipts hold (PER-403), its forecast of a call the one they give (ADR349 R7), and its cuts of
-/// pay theirs. A snapshot that carries no such figure claims nothing.
+/// pay theirs. The county ledger must match the same close's payments.
 pub(crate) fn closed_fund_answers(
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
@@ -313,8 +404,21 @@ pub(crate) fn closed_fund_answers(
     let config = register
         .organizer_config()
         .ok_or(RuntimeSessionErrorCode::OrganizerUnavailable)?;
-    let closed = ClosedFundReceipts::of(receipts);
-    Ok(receipts.resolve_tick == snapshot.view.period
+    if receipts.resolve_tick != snapshot.view.period {
+        return Ok(false);
+    }
+    let closed = ClosedFundReceipts::of_register(register, receipts)
+        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    let payments = closed.county;
+    let held = snapshot
+        .government
+        .as_ref()
+        .and_then(|page| page.ledger.get().ok());
+    Ok(payments == county_payments(snapshot)
+        && held.is_none_or(|ledger| {
+            ledger.spending == closed.spending
+                && ledger.debt.as_ref().and_then(|debt| debt.payments) == payments
+        })
         && super::strike_fund::closed_answers(
             config,
             register.pay_fight(),
@@ -327,13 +431,18 @@ pub(crate) fn closed_fund_answers(
 }
 
 /// Put on a disclosure made from `register` what the strike fund took and paid in the period that closed,
-/// from that period's committed `receipts` (PER-403). Receipts of another period disclose nothing.
+/// and what the county paid, from that period's committed `receipts`.
+///
+/// # Errors
+/// Refuses an inconsistent county close.
 pub(crate) fn disclose_closed_fund(
     snapshot: &mut OrganizerSnapshot,
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
-) {
-    let closed = ClosedFundReceipts::of(receipts);
+) -> Result<(), RuntimeSessionErrorCode> {
+    let closed = ClosedFundReceipts::of_register(register, receipts)
+        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    disclose_payments(snapshot, Some(&closed));
     if let Some(config) = register.organizer_config() {
         super::strike_fund::disclose_closed(
             &mut snapshot.view.strike,
@@ -345,6 +454,7 @@ pub(crate) fn disclose_closed_fund(
         );
     }
     super::strike_fund::disclose_forecast(&mut snapshot.view, register, Some(&closed));
+    Ok(())
 }
 
 /// Carry onto a disclosure made from a register alone the closed period's fund figures `shown` holds: the
@@ -354,6 +464,9 @@ pub(crate) fn carry_closed_fund(snapshot: &mut OrganizerSnapshot, shown: &Organi
     super::strike_fund::carry_closed(&mut snapshot.view.strike, shown.view.strike.as_ref());
     super::strike_fund::carry_forecast(&mut snapshot.view, &shown.view);
     super::strike_fund::carry_pay_cuts(&mut snapshot.view, &shown.view);
+    if county_payments(snapshot).is_none() {
+        disclose_totals(snapshot, county_payments(shown));
+    }
 }
 
 /// Audit a response against an already authenticated register. Live admission
@@ -417,6 +530,16 @@ pub(crate) fn captured_organizer_snapshot(
         land: None,
         prisons: None,
         holding: None,
+        contradictions: None,
+        locals: Vec::new(),
+        allies: Vec::new(),
+        people_there: Vec::new(),
+        companies_there: Vec::new(),
+        walkouts: Vec::new(),
+        standing_asks: super::contradictions::standing_asks(register, standing_calls(&view))?,
+        meeting_done: super::meeting_done::read(journal, view.period),
+        paid_strikers: super::paid_strikers::read(state),
+        nations: None,
         engagement: None,
         view,
         pending,
@@ -441,7 +564,7 @@ fn body_attribution_from_graph(
         return None;
     }
     let actor = resolver
-        .node_handle_by_local_name("wayne-organizing-collective")
+        .node_handle_by_local_name(roster_graph::COLLECTIVE)
         .ok()?;
     let actor_key = resolver.node_key(actor).ok()?.clone();
     let bodies = graph.hyperedges_of(actor, "ORGANIZATION_BODY").ok()?;
@@ -504,7 +627,7 @@ fn project_body(
     let Some(attribution) = attribution else {
         return Ok(OrganizerBodyDisclosure::Unavailable);
     };
-    let Ok(actor) = resolver.node_handle_by_local_name("wayne-organizing-collective") else {
+    let Ok(actor) = resolver.node_handle_by_local_name(roster_graph::COLLECTIVE) else {
         return Ok(OrganizerBodyDisclosure::Unavailable);
     };
     let bodies = graph
@@ -652,6 +775,8 @@ pub(crate) fn fight_history(
                 period: record.period,
                 site: record.site,
                 result: record.result()?.clone(),
+                militia: record.faction.is_some(),
+                sought: record.faction == Some(FactionTarget::Sought),
             })
         })
         .collect()
@@ -808,8 +933,59 @@ impl DurableMaterialRuntime {
             register,
             self.session().county_government(),
         )?;
+        disclose_payments(snapshot, self.closed_fund.as_ref());
         Ok(())
     }
+
+    /// Read the holdings at the same close as the strike fund shown in the view.
+    fn disclose_holding(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let period = snapshot.view.period;
+        snapshot.holding = super::holding::read(
+            self.session(),
+            period,
+            self.closed_fund
+                .as_ref()
+                .and_then(|closed| closed.holding(period)),
+            snapshot
+                .view
+                .strike
+                .as_ref()
+                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
+                .map_or(0, |fund| fund.dues_micros),
+        )?;
+        Ok(())
+    }
+
+    /// Read the county, the organization's ties and the people it can reach from this same close.
+    fn disclose_graph_readings(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let graph_session = self.session().graph_session();
+        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.nations = super::nations::read(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            snapshot.view.period,
+        )?;
+        self.disclose_holding(snapshot)?;
+        snapshot.contradictions = Some(super::contradictions::read(
+            self.session(),
+            self.closed_fund.as_ref(),
+        )?);
+        snapshot.locals = super::locals::read(self.session())?;
+        snapshot.walkouts = super::walkouts::read(self.session(), &snapshot.view)?;
+        snapshot.allies = super::locals::allies(self.session())?;
+        snapshot.people_there = super::people_there::read(self.session())?;
+        snapshot.companies_there =
+            super::companies_there::read(self.session().material(), &snapshot.view);
+        Ok(())
+    }
+
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -886,23 +1062,7 @@ impl DurableMaterialRuntime {
         )?;
         snapshot.body_scope.source = Some(source);
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
-        let period = snapshot.view.period;
-        snapshot.holding = super::holding::read(
-            register,
-            graph_session.graph(),
-            period,
-            self.closed_fund
-                .as_ref()
-                .and_then(|closed| closed.holding(period)),
-            snapshot
-                .view
-                .strike
-                .as_ref()
-                .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
-                .map_or(0, |fund| fund.dues_micros),
-        )?;
+        self.disclose_graph_readings(&mut snapshot)?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

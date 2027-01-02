@@ -36,8 +36,8 @@ use super::weighings::{self, PayFightError, StockCover, Stoppage};
 use crate::orders::OrderedHours;
 use crate::{
     AccountId, CircuitAccounting, EmploymentTerms, FinalDemandPrincipalId, LaborCompensation,
-    MaterialCircuitState, MonetaryCircuit, OrganizationAccountId, PeriodOrders, SiteId,
-    StaffingMemberId, UnitId,
+    MaterialCircuitState, MonetaryCircuit, OffTheJobOrder, OrganizationAccountId, PeriodOrders,
+    SiteId, StaffingMemberId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -62,6 +62,10 @@ pub struct ForecastReading<'a> {
     pub fund: Option<&'a StrikeFund>,
     /// The organization's member shares (ADR348 R6); those at the workplace decide apart.
     pub shares: &'a [MemberShare],
+    /// Those the organization feeds off the job in the period that opens (ADR505), in member order: their hours are
+    /// nobody's to withhold, and their keep of that period leaves the fund. Their later keep is not counted, nor are
+    /// the dues that come in meanwhile.
+    pub off_the_job: &'a [OffTheJobOrder],
 }
 
 /// One decider at the workplace under one ask (PF5): a household group deciding whole, a member share of one, or
@@ -204,7 +208,8 @@ pub fn forecast(
         return Err(PayFightError::NotMonetary);
     };
     let key = (reading.site_id, reading.unit_id);
-    let hours = between_periods::hours_on_the_rolls(economy, reading.state.period);
+    let hours =
+        between_periods::hours_on_the_job(economy, reading.state.period, reading.off_the_job)?;
     let mut members = BTreeMap::new();
     let (mut total_hours, mut strikers_pay, mut rate) =
         (0_u64, Currency::from_micro_units(0), None);
@@ -588,7 +593,18 @@ impl Held<'_> {
                 .book
                 .cash(AccountId::Organization(fund.organization))
                 .map_err(|_| PayFightError::Funds)?;
-            money.insert(fund.organization, cash.max(Currency::from_micro_units(0)));
+            let mut left = cash;
+            for order in self
+                .reading
+                .off_the_job
+                .iter()
+                .filter(|order| order.organization == fund.organization)
+            {
+                left = left
+                    .checked_sub(order.keep)
+                    .map_err(|_| PayFightError::Arithmetic)?;
+            }
+            money.insert(fund.organization, left.max(Currency::from_micro_units(0)));
         }
         // The employer's count as the run goes: of this copy only the workplace's own ledger is written.
         let mut counted = self.book.clone();

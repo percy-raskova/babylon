@@ -849,7 +849,7 @@ pub(crate) fn assert_capacity(
             );
             assert_eq!(
                 reservation.opening_available_grams,
-                opening[&account.corridor_id]
+                opening[account.corridor_id.as_str()]
             );
             assert_eq!(
                 u128::from(reservation.newly_reserved_grams)

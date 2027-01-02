@@ -122,8 +122,14 @@ enum Step {
     Unchanged,
     /// Scrolls the open reading to this many pixels from its top.
     Scroll(f32),
+    /// Scrolls the news of the period.
+    News(f32),
     /// Sets god mode, as the settings row does.
     GodMode(GodMode),
+    /// Types the sign of a workspace's own key.
+    Sign(&'static str),
+    /// Holds the share market's fixture as the market of the period that shows.
+    ShareMarket,
 }
 
 #[derive(Resource)]
@@ -215,7 +221,7 @@ fn admitted() -> (OrganizerClient, ObserverSession) {
 }
 
 fn replay_steps(steps: &mut VecDeque<Step>) {
-    steps.push_back(Step::Named("World", Activation::Keyboard));
+    steps.push_back(Step::Named("World [M]", Activation::Keyboard));
     steps.push_back(Step::Primary(Some(Workspace::Map)));
     steps.push_back(Step::Named("Menu [Esc]", Activation::Keyboard));
     steps.push_back(Step::OpenSettings);
@@ -320,7 +326,7 @@ fn plan() -> VecDeque<Step> {
         steps.push_back(Step::Capture(format!("{label}-expanded-details")));
         steps.push_back(Step::Named("Back", Activation::Keyboard));
         steps.push_back(Step::Inspector(OrganizerInspector::Closed));
-        steps.push_back(Step::Named("World", Activation::Keyboard));
+        steps.push_back(Step::Named("World [M]", Activation::Keyboard));
         steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Capture(format!("{label}-world-neutral")));
         steps.push_back(Step::Named("Map lens +", Activation::Keyboard));
@@ -337,7 +343,7 @@ fn plan() -> VecDeque<Step> {
         steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
         steps.push_back(Step::Pending(true));
-        steps.push_back(Step::Named("World", Activation::Keyboard));
+        steps.push_back(Step::Named("World [M]", Activation::Keyboard));
         steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
         steps.push_back(Step::Primary(Some(Workspace::Organizer)));
@@ -692,16 +698,46 @@ fn execute_step(world: &mut World, step: Step) {
             assert_unchanged(world);
         }
         Step::Scroll(y) => {
-            let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
-            for (region, mut position) in readings.iter_mut(world) {
-                if *region == ReadingRegion::OrganizerInspector {
-                    position.0.y = y;
-                }
-            }
+            scroll(world, ReadingRegion::OrganizerInspector, y);
+        }
+        Step::News(y) => {
+            scroll(world, ReadingRegion::OrganizerDispatch, y);
         }
         Step::GodMode(mode) => {
             world.insert_resource(mode);
         }
+        Step::Sign(sign) => {
+            type_sign(world, sign);
+        }
+        Step::ShareMarket => {
+            crate::market::hold(world, crate::market::support::market());
+        }
+    }
+}
+
+fn scroll(world: &mut World, wanted: ReadingRegion, y: f32) {
+    let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
+    for (region, mut position) in readings.iter_mut(world) {
+        if *region == wanted {
+            position.0.y = y;
+        }
+    }
+}
+
+fn type_sign(world: &mut World, sign: &'static str) {
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)
+        .expect("native primary window");
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        world.write_message(KeyboardInput {
+            key_code: KeyCode::Digit4,
+            logical_key: Key::Character(sign.into()),
+            state,
+            text: Some(sign.into()),
+            repeat: false,
+            window,
+        });
     }
 }
 
@@ -802,6 +838,7 @@ fn install_native_app(
     .add_plugins(CampaignBrowserPlugin)
     .add_plugins(ObserverHistoryPlugin)
     .add_plugins(DossierCardPlugin)
+    .add_plugins(crate::market::MarketPlugin)
     .insert_resource(client)
     .insert_resource(dossier_campaign)
     .insert_resource(session)
@@ -829,7 +866,9 @@ fn install_native_app(
     if !app.is_plugin_added::<VisitHistoryPlugin>() {
         app.add_plugins(VisitHistoryPlugin);
     }
-    support::place_at(app, NavigationSnapshot::in_game_at(Place::ORGANIZER));
+    // A game is entered from the title, as a player enters it, so what stands in every workspace is laid.
+    support::place_at(app, NavigationSnapshot::title_home());
+    support::put_at(app, NavigationSnapshot::in_game_at(Place::ORGANIZER));
     super::install(app);
     crate::organizer::interface_tour::install(app);
 }
@@ -848,7 +887,7 @@ fn fixture_based_native_regional_palette() {
         Step::Tour(true),
         Step::Named("Skip [Esc]", Activation::Keyboard),
         Step::Tour(false),
-        Step::Named("World", Activation::Keyboard),
+        Step::Named("World [M]", Activation::Keyboard),
         Step::Primary(Some(Workspace::Map)),
         Step::Capture("1920x1080-standard-regional-neutral".into()),
         Step::Unchanged,
@@ -862,7 +901,6 @@ fn fixture_based_native_regional_palette() {
 #[test]
 #[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
 fn fixture_based_native_election_screens() {
-    use super::closing_report_tests::strike_fund_tests::campaign_tests as fixture;
     // The window's own size: a resize on the software renderer refuses the map's depth pass.
     let label = "1366x768-standard";
     let mut steps = VecDeque::from([
@@ -905,42 +943,51 @@ fn fixture_based_native_election_screens() {
         steps.push_back(Step::Inspector(OrganizerInspector::Closed));
     }
     steps.push_back(Step::Unchanged);
+    run_capture_with(steps, &["26"], at_the_primary);
+}
+
+/// A county at its primary, with a meeting to hold and people to agitate, so most boards have something to read.
+fn at_the_primary(client: &mut OrganizerClient) {
+    use super::closing_report_tests::strike_fund_tests::campaign_tests as fixture;
     let government = fixture::at_the_primary(3);
     let book = babylon_practice_contract::OrganizerElectionBook {
         campaign: Some(fixture::our_campaign(&[1], 640)),
         seats: Vec::new(),
     };
     let page = fixture::page(Some(&government), book, &fixture::known());
-    run_capture_with(steps, &["26"], |client| {
-        client.government = Some(page);
-        let view = client.view.as_mut().expect("the fixture view");
-        view.agitation = Some(babylon_practice_contract::OrganizerAgitationNotice {
-            workplace_cell: fixture::NEIGHBOURHOOD + 1,
-            neighbourhood_cell: fixture::NEIGHBOURHOOD,
-            agitation_hours: 2,
-            workplace_readiness: 0,
-            workplace_readiness_after_fade: 0,
-            neighbourhood_readiness: 0,
-        });
-        view.meeting = Some(babylon_practice_contract::OrganizerMeetingNotice {
-            items: Vec::new(),
-            struggle_hours_per_item: 0,
-            hours_available: 0,
-            slides: Vec::new(),
-            split_threshold: 0,
-            member_count: 1,
-            detentions: Vec::new(),
-            cold: Vec::new(),
-            slices: vec![babylon_practice_contract::OrganizerSliceNotice {
-                member: fixture::member(),
-                household: [6; 32],
-                site_id: [4; 32],
-                unit_id: [5; 32],
-                households: 2,
-                joined_period: 1,
-            }],
-            left: Vec::new(),
-        });
+    client.government = Some(page);
+    let view = client.view.as_mut().expect("the fixture view");
+    view.agitation = Some(babylon_practice_contract::OrganizerAgitationNotice {
+        workplace_cell: fixture::NEIGHBOURHOOD + 1,
+        neighbourhood_cell: fixture::NEIGHBOURHOOD,
+        agitation_hours: 2,
+        workplace_readiness: 0,
+        workplace_readiness_after_fade: 0,
+        neighbourhood_readiness: 0,
+    });
+    view.meeting = Some(babylon_practice_contract::OrganizerMeetingNotice {
+        items: Vec::new(),
+        struggle_hours_per_item: 0,
+        hours_available: 0,
+        slides: Vec::new(),
+        split_threshold: 0,
+        member_count: 1,
+        detentions: Vec::new(),
+        cold: Vec::new(),
+        slices: vec![babylon_practice_contract::OrganizerSliceNotice {
+            member: fixture::member(),
+            household: [6; 32],
+            site_id: [4; 32],
+            unit_id: [5; 32],
+            households: 2,
+            joined_period: 1,
+        }],
+        left: Vec::new(),
+        cadre: Vec::new(),
+        learners: Vec::new(),
+        can_learn: Vec::new(),
+        full_time: Vec::new(),
+        can_go_full_time: Vec::new(),
     });
 }
 
@@ -1015,8 +1062,46 @@ fn fixture_based_native_meeting_cards() {
                 joined_period: 1,
             }],
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
+            full_time: Vec::new(),
+            can_go_full_time: Vec::new(),
         });
     });
+}
+
+/// The strip of the share market under the top bar of the organizing home and of the map, and its page.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_share_market() {
+    let label = "1366x768-standard";
+    let steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Tour(false),
+        Step::Inspector(OrganizerInspector::Election),
+        Step::Named("Back", Activation::Keyboard),
+        Step::Inspector(OrganizerInspector::Closed),
+        Step::Tour(true),
+        Step::Named("Skip [Esc]", Activation::Keyboard),
+        Step::Tour(false),
+        Step::Capture(format!("{label}-home-without-prices")),
+        Step::ShareMarket,
+        Step::Capture(format!("{label}-home")),
+        Step::News(400.0),
+        Step::Capture(format!("{label}-home-news")),
+        Step::Named("World [M]", Activation::Keyboard),
+        Step::Primary(Some(Workspace::Map)),
+        Step::ShareMarket,
+        Step::Capture(format!("{label}-map")),
+        Step::Sign("$"),
+        Step::Primary(Some(Workspace::Market)),
+        Step::ShareMarket,
+        Step::Capture(format!("{label}-market")),
+        Step::Unchanged,
+    ]);
+    run_capture_with(steps, &["26"], at_the_primary);
 }
 
 #[test]
@@ -1062,6 +1147,67 @@ fn fixture_based_native_prisons_board() {
         let (page, notice) = fixture::every_place(3, work);
         client.prisons = Some(page);
         client.view.as_mut().expect("the fixture view").prison_work = Some(notice);
+    });
+}
+
+/// The page of a count or of a vote on our bill, by the name of its end in `BABYLON_NATIVE_CAPTURE_END`: each opens by
+/// itself.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_decided_page() {
+    use super::closing_report_tests::strike_fund_tests::ending_tests as fixture;
+    let end = std::env::var("BABYLON_NATIVE_CAPTURE_END").expect("the name of an end");
+    let (inspector, page, county) = fixture::ended(&end);
+    let mut steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Inspector(inspector),
+    ]);
+    for (index, y) in [0.0, 500.0].iter().enumerate() {
+        steps.push_back(Step::Scroll(*y));
+        steps.push_back(Step::Capture(format!("1366x768-{end}-{}", index + 1)));
+    }
+    run_capture_with(steps, &["26"], |client| {
+        client.government = Some(page);
+        client.county_review = Some(county);
+    });
+}
+
+/// Bargaining on a won contract: the news that it opens, and the boards that lead to our order.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_bargaining() {
+    use super::closing_report_tests::strike_fund_tests::strike_sites_tests as fixture;
+    let mut steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Tour(true),
+        Step::Named("Skip [Esc]", Activation::Keyboard),
+        Step::Tour(false),
+        Step::Capture("1366x768-bargaining-news".into()),
+    ]);
+    for (name, reading) in [
+        ("organize", OrganizerInspector::OrganizeSites),
+        ("strike", OrganizerInspector::StrikeSites),
+    ] {
+        steps.extend([
+            Step::Organizer(OrganizerAction::Inspect(reading), Activation::Pointer),
+            Step::Inspector(reading),
+        ]);
+        for (index, y) in [0.0, 400.0].iter().enumerate() {
+            steps.push_back(Step::Scroll(*y));
+            steps.push_back(Step::Capture(format!(
+                "1366x768-bargaining-{name}-{}",
+                index + 1
+            )));
+        }
+        steps.extend([
+            Step::Named("Organizing Home", Activation::Keyboard),
+            Step::Inspector(OrganizerInspector::Closed),
+        ]);
+    }
+    run_capture_with(steps, &["26"], |client| {
+        fixture::bargaining(client.view.as_mut().expect("the fixture view"));
     });
 }
 

@@ -1,4 +1,4 @@
-//! The finished full view of a campaign's newest closed period, kept in a file beside the saves (ADR399).
+//! The finished full view of each closed period of the last year, kept in files beside the saves (ADR399, ADR577).
 //!
 //! Reading the view authenticates the founding and the period and projects the whole country's books, which takes most
 //! of a minute and several gigabytes. The process that already does so for each closed period saves what it read, and
@@ -14,7 +14,7 @@ use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::production_evidence::{ProductionEvidenceDigest, DOMAIN};
 use crate::production_projection::diagnostics::{Stage, Timing};
-use babylon_kernel::content_digest;
+use babylon_kernel::content_digest::{self, Sha256Stream};
 use serde::{Deserialize, Serialize};
 use std::fs::TryLockError;
 use std::fs::{self, File, OpenOptions};
@@ -25,7 +25,7 @@ use std::io::{
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
-const MAGIC: &[u8] = b"babylon.full-view.v2\n";
+const MAGIC: &[u8] = b"babylon.full-view.v3\n";
 /// The most bytes that stand before the packed view.
 const HEADER_LIMIT: u64 = 4096;
 const SUFFIX: &str = "view";
@@ -40,6 +40,10 @@ const MAKING: &str = "making";
 const LEVEL: i32 = 3;
 /// Designed: how many campaigns keep a saved view, about 120 MB each.
 const CAMPAIGNS_KEPT: usize = 4;
+/// Designed: how many of its newest periods the campaign played last keeps, a year of them. The others keep one.
+const PERIODS_KEPT: usize = 13;
+/// How much of a written file is read at once for its digest.
+const HASHED_AT_ONCE: usize = 1024 * 1024;
 
 /// Where the saved views stand.
 #[derive(Clone, Debug)]
@@ -257,7 +261,7 @@ impl SavedViews {
         self.path(campaign, period).is_file()
     }
 
-    /// Save the view, in place of the campaign's earlier ones.
+    /// Save the view beside the campaign's earlier ones.
     fn save(&self, campaign: CampaignId, view: Reading) -> IoResult<()> {
         self.stand(&self.stage(campaign, view)?)
     }
@@ -289,10 +293,21 @@ impl SavedViews {
         Ok(staged)
     }
 
-    /// Put a written view in place of the campaign's earlier ones.
+    /// The view that stands for the period, whatever its file says it is of.
+    #[cfg(test)]
+    pub(crate) fn standing(&self, campaign: CampaignId, period: u64) -> IoResult<SavedView> {
+        let mut file = BufReader::new(File::open(self.path(campaign, period))?);
+        let mut start = Vec::new();
+        file.read_until(b'\n', &mut start)?;
+        start.clear();
+        file.read_until(b'\n', &mut start)?;
+        let header: Header = serde_json::from_slice(&start)?;
+        self.load(campaign, &header.identity)?.ok_or_else(malformed)
+    }
+
+    /// Put a written view with the campaign's earlier ones, and let go of what is no longer kept.
     pub(super) fn stand(&self, staged: &Staged) -> IoResult<()> {
         fs::rename(&staged.temporary, &staged.path)?;
-        remove_others(staged.path.parent().ok_or_else(malformed)?, &staged.path)?;
         self.keep_newest()
     }
 
@@ -306,9 +321,13 @@ impl SavedViews {
             }
         }
         folders.sort_unstable_by(|left, right| right.cmp(left));
-        for (_, folder) in folders.into_iter().skip(CAMPAIGNS_KEPT) {
-            remove_others(&folder, Path::new(""))?;
-            fs::remove_dir(&folder)?;
+        for (place, (_, folder)) in folders.into_iter().enumerate() {
+            if place < CAMPAIGNS_KEPT {
+                keep_periods(&folder, if place == 0 { PERIODS_KEPT } else { 1 })?;
+            } else {
+                keep_periods(&folder, 0)?;
+                fs::remove_dir(&folder)?;
+            }
         }
         Ok(())
     }
@@ -334,6 +353,18 @@ impl SavedViews {
 
     /// The saved view of `identity`; `None` where none stands or the one that stands is of something else.
     fn load(&self, campaign: CampaignId, identity: &Identity) -> IoResult<Option<SavedView>> {
+        let Some(open) = self.open(campaign, identity)? else {
+            return Ok(None);
+        };
+        Ok(Some(SavedView {
+            snapshot: open.snapshot()?,
+            evidence: open.evidence,
+            readings: open.readings,
+        }))
+    }
+
+    /// The file of the view of `identity`, once its digest is checked, with nothing of the view itself unpacked.
+    fn open(&self, campaign: CampaignId, identity: &Identity) -> IoResult<Option<OpenView>> {
         if !self.stands(campaign, identity)? {
             return Ok(None);
         }
@@ -360,9 +391,8 @@ impl SavedViews {
         for (place, bytes) in places.iter_mut().zip(foot.as_chunks::<8>().0) {
             *place = usize::try_from(u64::from_be_bytes(*bytes)).map_err(|_| malformed())?;
         }
-        let [rest, shipments, events, readings, index, close] = places;
-        let between = |from, to| sealed_before_foot.get(from..to).ok_or_else(malformed);
-        let index = between(index, close)?;
+        let [.., index, close] = places;
+        let index = sealed_before_foot.get(index..close).ok_or_else(malformed)?;
         let index: Index = serde_json::from_slice(&zstd::decode_all(index)?)?;
         let frame = frame(
             campaign,
@@ -371,15 +401,32 @@ impl SavedViews {
             identity.tick_content_hash.as_deref(),
         )
         .ok_or_else(malformed)?;
-        Ok(Some(SavedView {
-            snapshot: view_parts::read([
-                between(rest, shipments)?,
-                between(shipments, events)?,
-                between(events, readings)?,
-            ])?,
+        Ok(Some(OpenView {
             evidence: header.evidence,
             readings: SavedReadings::over(file, index, frame),
+            bytes,
+            places,
         }))
+    }
+}
+
+/// A file of a view whose digest was checked.
+struct OpenView {
+    evidence: Option<ProductionEvidenceDigest>,
+    readings: SavedReadings,
+    bytes: Vec<u8>,
+    places: [usize; PLACES],
+}
+
+impl OpenView {
+    fn snapshot(&self) -> IoResult<ObserverEconomySnapshot> {
+        let [rest, shipments, events, readings, ..] = self.places;
+        let between = |from, to| self.bytes.get(from..to).ok_or_else(malformed);
+        view_parts::read([
+            between(rest, shipments)?,
+            between(shipments, events)?,
+            between(events, readings)?,
+        ])
     }
 }
 
@@ -438,22 +485,42 @@ fn write(path: &Path, header: &[u8], view: Reading) -> IoResult<()> {
 
 /// Close the file with the digest of all that stands before it.
 fn seal(path: &Path) -> IoResult<()> {
-    let digest = content_digest::sha256_of(&fs::read(path)?);
+    let mut digest = Sha256Stream::new();
+    let mut written = BufReader::with_capacity(HASHED_AT_ONCE, File::open(path)?);
+    loop {
+        let bytes = written.fill_buf()?;
+        if bytes.is_empty() {
+            break;
+        }
+        digest.update(bytes);
+        let length = bytes.len();
+        written.consume(length);
+    }
     let mut file: File = OpenOptions::new().append(true).open(path)?;
-    file.write_all(&digest)?;
+    file.write_all(&digest.finish())?;
     file.sync_all()
 }
 
-/// Remove the views in `folder`, and what an interrupted save left there, except `kept`.
-fn remove_others(folder: &Path, kept: &Path) -> IoResult<()> {
+/// Keep the views of this many of the newest periods in `folder`. What an interrupted save left there goes too.
+fn keep_periods(folder: &Path, count: usize) -> IoResult<()> {
+    let mut views = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
-        let ours = path
-            .extension()
-            .is_some_and(|extension| extension == SUFFIX || extension == "tmp");
-        if ours && path != kept {
-            fs::remove_file(path)?;
+        let extension = path.extension().and_then(|extension| extension.to_str());
+        match extension {
+            Some(SUFFIX) => {
+                let period = path
+                    .file_stem()
+                    .and_then(|name| name.to_str()?.parse().ok());
+                views.push((period.unwrap_or(0_u64), path));
+            }
+            Some("tmp") => fs::remove_file(path)?,
+            _ => {}
         }
+    }
+    views.sort_unstable_by(|left, right| right.cmp(left));
+    for (_, path) in views.into_iter().skip(count) {
+        fs::remove_file(path)?;
     }
     Ok(())
 }
@@ -552,6 +619,28 @@ impl ObserverEconomyReader {
         }
         views
             .load(campaign, &self.view_identity(views, campaign, period)?)
+            .map_err(|_| ObserverEconomyError::SavedView)
+    }
+
+    /// What was saved beside the full view of a committed period, without the view itself. `None` where none is saved
+    /// of this period by this version of the game.
+    /// # Errors
+    /// As [`Self::saved_view`].
+    pub fn saved_readings(
+        &self,
+        views: &SavedViews,
+        campaign: CampaignId,
+        period: u64,
+    ) -> Result<Option<SavedReadings>, ObserverEconomyError> {
+        if self.visibility != ObserverVisibility::FullObserver {
+            return Err(ObserverEconomyError::Authority);
+        }
+        if period == 0 || !views.holds(campaign, period) {
+            return Ok(None);
+        }
+        views
+            .open(campaign, &self.view_identity(views, campaign, period)?)
+            .map(|open| open.map(|open| open.readings))
             .map_err(|_| ObserverEconomyError::SavedView)
     }
 
@@ -723,7 +812,7 @@ mod tests {
     }
 
     #[test]
-    fn a_view_replaces_the_last_one_only_once_its_period_is_committed() {
+    fn a_view_joins_the_others_only_once_its_period_is_committed() {
         let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
         save(&views, campaign, &view(campaign, 3));
         let next = view(campaign, 4);
@@ -742,8 +831,8 @@ mod tests {
         let staged = stage();
         assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
         views.stand(&staged).expect("the view stands");
-        assert!(views.holds(campaign, 4));
-        assert_eq!(files().count(), 1);
+        assert!(views.holds(campaign, 3) && views.holds(campaign, 4));
+        assert_eq!(files().count(), 2);
         fs::remove_dir_all(&views.root).expect("the folder goes");
     }
 
@@ -759,21 +848,27 @@ mod tests {
     }
 
     #[test]
-    fn a_campaign_keeps_its_newest_view_and_the_folder_a_few_campaigns() {
+    fn the_campaign_played_last_keeps_a_year_and_a_few_others_their_newest_view() {
         let views = views();
         let campaigns: Vec<_> = (1..=6_u128)
             .map(|id| CampaignId::from_uuid(Uuid::from_u128(id)))
             .collect();
         for campaign in &campaigns {
-            for period in [1, 2] {
-                let saved = view(*campaign, period);
-                save(&views, *campaign, &saved);
+            for period in 1..=15 {
+                save(&views, *campaign, &view(*campaign, period));
             }
         }
-        let last = campaigns[5];
-        assert!(views.holds(last, 2) && !views.holds(last, 1));
-        let kept = fs::read_dir(&views.root).expect("the folder").count();
-        assert_eq!(kept, CAMPAIGNS_KEPT);
+        let kept = |campaign| {
+            (1..=15)
+                .filter(|period| views.holds(campaign, *period))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(campaigns[5]), (3..=15).collect::<Vec<_>>());
+        for campaign in &campaigns[2..5] {
+            assert_eq!(kept(*campaign), [15]);
+        }
+        let folders = fs::read_dir(&views.root).expect("the folder").count();
+        assert_eq!(folders, CAMPAIGNS_KEPT);
         fs::remove_dir_all(&views.root).expect("the folder goes");
     }
 }

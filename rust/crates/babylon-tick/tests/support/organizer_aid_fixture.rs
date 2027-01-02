@@ -10,7 +10,6 @@ use babylon_kernel::content_digest::ContentDigest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
-use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AidBook;
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::AidReceiving;
@@ -38,6 +37,7 @@ use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::HouseholdPurchasePolicy;
 use babylon_material_circuit::HouseholdStock;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
@@ -81,6 +81,7 @@ use babylon_material_circuit::StockCarryingValue;
 use babylon_material_circuit::SupplierRoute;
 use babylon_material_circuit::SupplierTransport;
 use babylon_material_circuit::UnitId;
+use babylon_material_circuit::{AccountId, InputStop};
 use babylon_practice_contract::OrganizerAidBinding;
 use babylon_practice_contract::OrganizerAidKind;
 use babylon_practice_contract::OrganizerAllocation;
@@ -110,7 +111,7 @@ use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 pub(crate) type Session = MaterialReplaySession<HypergraphStore>;
 pub(crate) type Candidate = PreparedMaterialTick<HypergraphStore>;
 
-const SCENARIO: &str = r"
+pub(crate) const SCENARIO: &str = r"
 (scenario organizer/replay
   (deffield social-class/employed-population int extensive)
   (deffield social-class/reserve-population int extensive)
@@ -365,6 +366,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
             good_id: good(owner - 1),
             unit_id: units(),
             quantity_per_batch: 1,
+            stops: InputStop::All,
         })
         .collect()
 }
@@ -443,6 +445,7 @@ pub(crate) fn opening() -> Materials {
             .collect(),
         process_outputs: process_outputs(),
         input_coefficients: input_coefficients(),
+        trades: vec![],
         labor_coefficients: labor_coefficients(),
         commodities: [0, 1, 2]
             .into_iter()
@@ -615,11 +618,11 @@ pub(crate) fn aid_opening(routed: bool) -> Materials {
             eligible_persons: if principal_id == household() { 4 } else { 1 },
             hours_per_eligible_person: 8,
             protected: HouseholdTimeCommitment {
-                basis: HouseholdNeedBasis::Households,
+                basis: HouseholdTimeBasis::Households,
                 hours_per_basis: 2,
             },
             routine_provisioning: HouseholdTimeCommitment {
-                basis: HouseholdNeedBasis::Households,
+                basis: HouseholdTimeBasis::Households,
                 hours_per_basis: 3,
             },
             unmet_burdens: vec![HouseholdUnmetTimeBurden {
@@ -627,6 +630,7 @@ pub(crate) fn aid_opening(routed: bool) -> Materials {
                 unit_id: units(),
                 hours_per_unmet_unit: 5,
             }],
+            hours_without_a_home: 0,
         })
         .collect();
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
@@ -757,6 +761,9 @@ pub(crate) fn config() -> OrganizerConfig {
         }],
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        faction: None,
+        county_lender: None,
+        county_doors: None,
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,
@@ -839,6 +846,18 @@ pub(crate) fn try_session_with_pay_fight(
     organizer: OrganizerConfig,
     pay_fight: Option<PayFightRegister>,
 ) -> Result<Session, MaterialReplayError> {
+    try_session_in(SCENARIO, foundation, rules, material, organizer, pay_fight)
+}
+
+/// `try_session_with_pay_fight` on another graph with the same workplaces and people.
+pub(crate) fn try_session_in(
+    scenario: &str,
+    foundation: &MichiganDynamicHexFoundation,
+    rules: &str,
+    material: Materials,
+    organizer: OrganizerConfig,
+    pay_fight: Option<PayFightRegister>,
+) -> Result<Session, MaterialReplayError> {
     let Materials {
         catalog,
         state: opening,
@@ -849,7 +868,7 @@ pub(crate) fn try_session_with_pay_fight(
         rule_pipeline::split_content(rules).expect("the authored content splits into its sections");
     let forms = parsed.into_iter().map(|rule| rule.form).collect::<Vec<_>>();
     let graph = ReplayTickSession::new(
-        SCENARIO,
+        scenario,
         None,
         rules,
         HypergraphStore::new(),
@@ -970,6 +989,13 @@ pub(crate) fn commitment_with_allocation(
 }
 
 pub(crate) fn prepare(session: &Session, accepted: Option<&OrganizerCommitment>) -> Candidate {
+    try_prepare(session, accepted).expect("the session prepares the authored organizer advance")
+}
+
+pub(crate) fn try_prepare(
+    session: &Session,
+    accepted: Option<&OrganizerCommitment>,
+) -> Result<Candidate, MaterialReplayError> {
     let actions = babylon_practice_contract::organizer_action_batch(
         session
             .material()
@@ -983,9 +1009,7 @@ pub(crate) fn prepare(session: &Session, accepted: Option<&OrganizerCommitment>)
         session.graph_session().session_identity().clone(),
     )
     .expect("the authored action batch builds");
-    session
-        .prepare_advance_with_organizer(&actions, accepted)
-        .expect("the session prepares the authored organizer advance")
+    session.prepare_advance_with_organizer(&actions, accepted)
 }
 
 pub(crate) fn commit(session: &mut Session, sink: &mut CollectingSink, candidate: Candidate) {

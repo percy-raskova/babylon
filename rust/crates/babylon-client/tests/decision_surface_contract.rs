@@ -94,6 +94,7 @@ fn observer_app() -> App {
         .add_plugins(babylon_client::production::ProductionPlugin)
         .add_plugins(ClassesPlugin)
         .add_plugins(CirculationPlugin)
+        .add_plugins(babylon_client::market::MarketPlugin)
         .add_plugins(babylon_client::campaign_browser::CampaignBrowserPlugin)
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
@@ -246,8 +247,8 @@ fn production_observation() -> babylon_persistence::production_observation::Prod
             id: "route".into(),
             supplier_site_id: "source".into(),
             buyer_site_id: "destination".into(),
-            good_id: "a".repeat(64),
-            unit_id: "b".repeat(64),
+            good_id: "a".repeat(64).into(),
+            unit_id: "b".repeat(64).into(),
             good: "sheet".into(),
             unit: "kg".into(),
             ordered: 10,
@@ -265,8 +266,8 @@ fn production_observation() -> babylon_persistence::production_observation::Prod
             route_id: "route".into(),
             source_site_id: "source".into(),
             destination_site_id: "destination".into(),
-            good_id: "a".repeat(64),
-            unit_id: "b".repeat(64),
+            good_id: "a".repeat(64).into(),
+            unit_id: "b".repeat(64).into(),
             good: "sheet".into(),
             unit: "kg".into(),
             quantity: 10,
@@ -279,13 +280,14 @@ fn production_observation() -> babylon_persistence::production_observation::Prod
             subject_site_ids: vec!["source".into(), "destination".into()],
             kind: "dispatch".into(),
             description: "Surface fixture dispatch".into(),
-            receipt_digest: "e".repeat(64),
+            receipt_digest: "e".repeat(64).into(),
             delivery_evidence: None,
         }],
         observed_contexts: Vec::new(),
         national_observed_contexts: Vec::new(),
         process_attributions: Vec::new(),
         workplace_causes: Vec::new(),
+        value_against_price: None,
         provenance: vec!["Designed read-only test fixture".into()],
     }
 }
@@ -485,6 +487,7 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::ArchiveWiki,
         SurfaceId::ClassHypergraph,
         SurfaceId::Circulation,
+        SurfaceId::Market,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
 

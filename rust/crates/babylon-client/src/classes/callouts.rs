@@ -91,26 +91,34 @@ pub(super) fn stacked(
         .sum::<f32>()
         / standing;
     let height = pitch * standing;
-    let mut top = (middle - height * 0.5).min(foot - height).max(head);
-    let mut stood = Vec::with_capacity(order.len());
-    for index in order {
-        let size = names[index].size;
-        let x = match edge {
-            Edge::Left(end) => (bounds.x * end - size.x).max(FRAME),
-            Edge::Right(start) => (bounds.x * start).min((bounds.x - FRAME - size.x).max(0.0)),
-        };
-        let at = |top: f32| Rect::from_corners(Vec2::new(x, top), Vec2::new(x, top) + size);
-        let mut rect = at(top);
-        while let Some(under) = taken
-            .iter()
-            .filter(|other| !other.intersect(rect).is_empty())
-            .map(|other| other.max.y)
-            .reduce(f32::max)
-        {
-            rect = at(under + NAME_GAP);
+    let top = (middle - height * 0.5).min(foot - height).max(head);
+    let stand = |mut top: f32, pitch: f32| {
+        let mut stood = Vec::with_capacity(order.len());
+        for &index in &order {
+            let size = names[index].size;
+            let x = match edge {
+                Edge::Left(end) => (bounds.x * end - size.x).max(FRAME),
+                Edge::Right(start) => (bounds.x * start).min((bounds.x - FRAME - size.x).max(0.0)),
+            };
+            let at = |top: f32| Rect::from_corners(Vec2::new(x, top), Vec2::new(x, top) + size);
+            let mut rect = at(top);
+            while let Some(under) = taken
+                .iter()
+                .filter(|other| !other.intersect(rect).is_empty())
+                .map(|other| other.max.y)
+                .reduce(f32::max)
+            {
+                rect = at(under + NAME_GAP);
+            }
+            top = (rect.min.y + pitch).max(rect.max.y + NAME_GAP);
+            stood.push((index, rect));
         }
-        top = (rect.min.y + pitch).max(rect.max.y + NAME_GAP);
-        stood.push((index, rect));
+        stood
+    };
+    let stood = stand(top, pitch);
+    // Something that is taken can push the last names under the foot. Then they stand as close as names can.
+    if stood.last().is_some_and(|(_, last)| last.max.y > foot) {
+        return stand(head, 0.0);
     }
     stood
 }

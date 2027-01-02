@@ -1,4 +1,5 @@
 //! Designed opening instruments with finite use, real sourcing and installation.
+use super::dealing::Last;
 use super::ways::Ways;
 use super::{
     dealing, markets, routes, technique, ActorContext, Builder, NationalOpeningError, Result,
@@ -14,8 +15,8 @@ use babylon_material_circuit::{
     AccountId, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue, EquipmentCohortId,
     EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition, InstallationInput,
     InstallationPolicy, InstallationTarget, InstalledEquipmentCohort, InvestmentPolicy, ProcessId,
-    ProductiveEquipment, RollingProcessSupply, SiteId, StaffingPoolBinding, StaffingWorkSource,
-    SupplierRoute, SupplierTransport,
+    ProductiveEquipment, RollingProcessSupply, SiteId, SiteTurns, StaffingPoolBinding,
+    StaffingWorkSource, SupplierRoute, SupplierTransport,
 };
 use markets::Preferences;
 use markets::Providers;
@@ -24,8 +25,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The most rows a table of the material circuit holds (`MAX_MATERIAL_CIRCUIT_ROWS`).
 const ROW_BOUND: u64 = 65_536;
-/// The most ages one process opens with under schema 8.
-const MOST_AGES: u64 = 8;
+/// The ages a process opens with under schema 8 when its machines are few.
+const LEAST_AGES: u64 = 8;
+/// The most ages a process opens with: a cohort's age is a whole percent of its life, so 50 are two percent apart.
+const MOST_AGES: u64 = 50;
+/// Above `LEAST_AGES`, one age for every 100 machines (D261230-machine-orders-come-evenly). An eighth of a
+/// workplace's machines is more than its cash pays for at one close, and its orders would come in one lump.
+/// `ages` keeps a table's rows under `ROW_BOUND`; the ages above it count against
+/// `MAX_INSTALLED_EQUIPMENT_COHORTS`, as the machines bought in play do.
+const MACHINES_OF_ONE_AGE: u64 = 100;
 /// The life, as a multiple of its trade's, of the machines of a place's only maker of machines (schema 8): a
 /// life no game reaches, because nothing in the place could replace them and the engine lets no workplace
 /// be its own supplier.
@@ -48,6 +56,7 @@ pub(super) fn wire(
         installation_inputs: vec![],
         installation_policies: vec![],
         investment_policies: vec![],
+        site_turns: vec![],
     };
     let mut position = EquipmentPosition::default();
     for definition in &distinct {
@@ -90,7 +99,13 @@ pub(super) fn wire(
             .investment_policies
             .last()
             .filter(|row| Some(row.process_id) == actor.process_id)
-            .map(|row| row.supplier_site_id);
+            .map(|row| (row.process_id, row.supplier_site_id));
+        if let (Some((process_id, _)), Some(&turns)) =
+            (maker, builder.policy.site_turns.get(&actor.function))
+        {
+            equipment.site_turns.push(SiteTurns { process_id, turns });
+        }
+        let maker = maker.map(|(_, supplier)| supplier);
         opening_asset(
             builder,
             &actor,
@@ -118,6 +133,7 @@ pub(super) fn wire(
     equipment
         .investment_policies
         .sort_unstable_by_key(|r| r.process_id);
+    equipment.site_turns.sort_unstable_by_key(|r| r.process_id);
     bind_installation_work(builder, &equipment)?;
     builder.opening.equipment.sort_unstable_by_key(|r| r.asset);
     builder.opening.equipment_position = position;
@@ -236,7 +252,7 @@ fn deal_machines(
     }
     let custom = dealing::customs(builder, weights.into_iter())?;
     let makers = dealing::domestic_makers(builder, locations)?;
-    let dealt = dealing::deal_makers(builder, network, cargo, &custom, &makers, 1)?;
+    let dealt = dealing::deal_makers(builder, network, cargo, &custom, &makers, (1, Last::Next))?;
     Ok(Some(
         dealt
             .into_iter()
@@ -254,7 +270,7 @@ fn deal_machines(
 /// domestic process; a process whose own machines would pass it is skipped, and the next tried. Empty under
 /// schema 7 and earlier.
 pub(super) fn equipment_abroad(builder: &Builder<'_>) -> Result<BTreeSet<ProcessId>> {
-    let GameProcurement::ByProduct { import_bps } = &builder.policy.markets.procurement else {
+    let GameProcurement::ByProduct { import_bps, .. } = &builder.policy.markets.procurement else {
         return Ok(BTreeSet::new());
     };
     let share = *import_bps
@@ -532,23 +548,32 @@ fn machines_for(persons: u64, workers_per_machine: u64) -> Result<u64> {
     Ok(persons.div_ceil(workers_per_machine))
 }
 
-/// The most cohorts a process may open with: 8, or the row bound over the processes when that is fewer; `Bounds` when that is 0.
+/// The cohorts a process with few machines may open with: 8, or the row bound over the processes when that is fewer; `Bounds` when that is 0.
 pub(super) fn machine_ages(processes: u64) -> Result<u64> {
-    let room = ROW_BOUND.checked_div(processes).unwrap_or(MOST_AGES);
-    match room.min(MOST_AGES) {
+    let room = ROW_BOUND.checked_div(processes).unwrap_or(LEAST_AGES);
+    match room.min(LEAST_AGES) {
         0 => Err(NationalOpeningError::Bounds),
         ages => Ok(ages),
     }
 }
 
-/// A process's cohorts as (machines, percent of life left): `c = min(units, ages)` cohorts, cohort `k` holding
+/// The ages a process of `units` machines opens with: enough that no more than `MACHINES_OF_ONE_AGE` wear out at one
+/// close, from `least` to `MOST_AGES`.
+fn ages_for(units: u64, least: u64) -> u64 {
+    units
+        .div_ceil(MACHINES_OF_ONE_AGE)
+        .clamp(least, MOST_AGES.max(least))
+}
+
+/// A process's cohorts as (machines, percent of life left): `c = min(units, ages)` cohorts, `ages` as `ages_for`
+/// raises it from the least the caller gives, cohort `k` holding
 /// `units / c` machines plus one for `k < units % c`, at the age `1 + (k x 100 / c + s) % 100` where `s` is the
 /// first byte of the process id modulo `100 / c`.
 fn cohort_plan(process: ProcessId, units: u64, ages: u64) -> Result<Vec<(u64, u64)>> {
     if ages == 0 || ages > 100 {
         return Err(NationalOpeningError::Bounds);
     }
-    let cohorts = units.min(ages);
+    let cohorts = units.min(ages_for(units, ages));
     let Some(share) = units.checked_div(cohorts) else {
         return Ok(Vec::new());
     };
@@ -1008,7 +1033,8 @@ fn policies(
                 buyer: actor.site_id,
                 key: &key,
                 required: super::quantity(starts, coefficient)?,
-                buffer_periods: builder.policy.opening_input_periods,
+                on_day_one: super::quantity(starts, coefficient)?,
+                target_bps: builder.policy.supplies_target_bps(actor.function, &key),
             },
         )?;
     }
@@ -1177,9 +1203,9 @@ mod tests {
 
     #[test]
     fn ages_spread_over_the_life() {
-        let cohorts = opening_cohorts(process(13), 1_000, 4_000, 8).expect("cohorts");
+        let cohorts = opening_cohorts(process(13), 800, 4_000, 8).expect("cohorts");
         assert_eq!(cohorts.len(), 8);
-        assert!(cohorts.iter().all(|c| c.units == 125));
+        assert!(cohorts.iter().all(|c| c.units == 100));
         let ages: BTreeSet<u64> = cohorts
             .iter()
             .map(|c| c.remaining_service_batches * 100 / (4_000 * c.units))
@@ -1204,6 +1230,39 @@ mod tests {
             opening_cohorts(process(13), 1, 4_000, 0),
             Err(NationalOpeningError::Bounds)
         );
+    }
+
+    /// D261225-machine-ages: a region's whole trade does not wear out an eighth at a time.
+    #[test]
+    fn many_machines_open_with_many_ages() {
+        let lots = |units| {
+            let cohorts = opening_cohorts(process(13), units, 4_000, 8).expect("cohorts");
+            assert_eq!(cohorts.iter().map(|c| c.units).sum::<u64>(), units);
+            (
+                cohorts.len(),
+                cohorts.iter().map(|c| c.units).max().expect("a lot"),
+            )
+        };
+        assert_eq!(lots(800), (8, 100));
+        assert_eq!(lots(801), (9, 89), "one machine more, one age more");
+        assert_eq!(lots(2_400), (24, 100), "a middling maker of machines");
+        assert_eq!(lots(5_000), (50, 100));
+        assert_eq!(
+            lots(10_955_361),
+            (50, 219_108),
+            "builders in the rest of Asia"
+        );
+        let cohorts = opening_cohorts(process(13), 1_000_000, 4_000, 8).expect("cohorts");
+        let ages: BTreeSet<u64> = cohorts
+            .iter()
+            .map(|c| c.remaining_service_batches * 100 / (4_000 * c.units))
+            .collect();
+        assert_eq!(ages.len(), 50, "fifty distinct ages: {ages:?}");
+        assert!(ages
+            .iter()
+            .zip(ages.iter().skip(1))
+            .all(|(a, b)| b - a == 2));
+        assert_eq!(ages_for(10, 6), 6, "the row bound's fewer ages stand");
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! Resolver-bound private opponent state for the material register.
 
+use super::city_pd_hours::OfficeHours;
+
 use babylon_graph::dossier::Dossier;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -17,8 +19,9 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, ForceKind, PerceivedThreat,
-    StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionRecordError, DetentionTerms,
+    EventCost, ForceKind, PerceivedThreat, StateForces, StateTreeMemory, StateTreeRecord,
+    CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
@@ -34,6 +37,7 @@ pub enum CityPdRegisterError {
     Period,
     Decision,
     History,
+    Detention(DetentionRecordError),
     Framing,
     Limit,
 }
@@ -59,6 +63,8 @@ pub struct CityPdRegister {
     /// plays the act (ADR344 R1). Absent, the register's bytes are those it had before the act
     /// existed. It is kept only beside the State's tree, whose node opens the act.
     pub detention: Option<CityPdDetentionRecord>,
+    /// The office's wage-paid fraction if it limits the force more than the county's grant.
+    pub(super) office_hours: Option<OfficeHours>,
 }
 
 /// Original admitted decision and actual detached outcome for one visit attempt.
@@ -79,6 +85,28 @@ pub(crate) struct CityPdPeriodInputs<'a> {
 }
 
 impl CityPdRegister {
+    /// City PD's usable share after both the county transfer and the office's payroll.
+    /// The county's book continues to report the actual money transferred.
+    #[must_use]
+    pub fn paid_share(&self, material: &MaterialCircuitState) -> Option<(i128, i128)> {
+        self.office_hours
+            .map(OfficeHours::share)
+            .or_else(|| super::state_tree_turn::force_share(&self.config, material))
+    }
+
+    /// The time of its officers that City PD paid for in the period that closed: what holds the street, whatever the
+    /// county granted it.
+    ///
+    /// # Errors
+    /// Refuses a share that is not a part of what was asked, and a product that does not fit.
+    pub fn paid_time(
+        &self,
+        material: &MaterialCircuitState,
+    ) -> Result<EventCost, CityPdRegisterError> {
+        let grant = super::state_tree_turn::force_share(&self.config, material);
+        super::city_pd_hours::paid_time(&self.config, self.office_hours, grant)
+    }
+
     pub(crate) fn decide_next(
         &mut self,
         catalog: &MaterialCatalog,
@@ -119,7 +147,7 @@ impl CityPdRegister {
         if let Some(record) = &self.state_tree {
             let turn = super::state_tree_turn::state_tree_turn_paid(
                 &self.config,
-                super::state_tree_turn::force_share(&self.config, material),
+                self.paid_share(material),
                 forces,
                 &self.state.cases,
                 record,
@@ -286,6 +314,7 @@ impl CityPdRegister {
             attempts: vec![],
             state_tree: None,
             detention: None,
+            office_hours: None,
         };
         register.validate(catalog, material, 0, resolver)?;
         Ok(register)
@@ -300,6 +329,13 @@ impl CityPdRegister {
     ) -> Result<(), CityPdRegisterError> {
         babylon_practice_contract::validate_city_pd_config(&self.config)
             .map_err(|_| CityPdRegisterError::Binding)?;
+        if let Some(hours) = self.office_hours {
+            let grant = super::state_tree_turn::force_share(&self.config, material)
+                .ok_or(CityPdRegisterError::Payroll)?;
+            if completed_tick == 0 || !hours.binds(grant)? {
+                return Err(CityPdRegisterError::Payroll);
+            }
+        }
         self.validate_bindings()?;
         let balance = self.validate_accounts(catalog, material)?;
         self.validate_decision(material, completed_tick, resolver, balance)?;
@@ -638,8 +674,8 @@ pub(crate) fn acquired_evidence(
     Ok(Some(content_digest::sha256_of(&basis)))
 }
 
-/// The City PD's payroll is paid inside the grant of the public workplace that employs it, so that
-/// grant must cover it. No line is added; the payroll is named in the books, not paid twice.
+/// The county pays the force once, either within the workplace grant or
+/// through its own payroll line under public debt (ADR362 R7).
 fn validate_payroll_grant(
     config: &CityPdConfig,
     allocations: &[PublicAllocation],
@@ -647,29 +683,34 @@ fn validate_payroll_grant(
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let mut grant = 0_i128;
-    let mut payroll_rows = 0_usize;
-    // Under public debt (ADR362 R7) the force's payroll is a row of its own, of the payroll's amount, beside the
-    // site's reduced grant; without it the grant covers the payroll.
-    for row in allocations.iter().filter(|row| {
-        row.public_account == public
-            && row.recipient == site
-            && matches!(
-                row.treatment,
-                PublicTransferTreatment::ProviderOperatingGrant
-                    | PublicTransferTreatment::AgencyPayroll
-            )
-    }) {
-        if row.treatment == PublicTransferTreatment::AgencyPayroll {
-            payroll_rows += 1;
-            if row.amount_per_period.micro_units() != config.payroll_micros {
-                return Err(CityPdRegisterError::Payroll);
+    let mut payroll = false;
+    let mut municipal = false;
+    for row in allocations
+        .iter()
+        .filter(|row| row.public_account == public)
+    {
+        match row.treatment {
+            PublicTransferTreatment::CityOfficeGrant => {
+                municipal = true;
+                continue;
             }
+            PublicTransferTreatment::AgencyPayroll => {
+                if payroll
+                    || row.recipient != site
+                    || row.amount_per_period.micro_units() != config.payroll_micros
+                {
+                    return Err(CityPdRegisterError::Payroll);
+                }
+                payroll = true;
+            }
+            PublicTransferTreatment::ProviderOperatingGrant if row.recipient == site => {}
+            _ => continue,
         }
         grant = grant
             .checked_add(row.amount_per_period.micro_units())
             .ok_or(CityPdRegisterError::Payroll)?;
     }
-    if grant < config.payroll_micros || payroll_rows > 1 {
+    if grant < config.payroll_micros || (municipal && !payroll) {
         return Err(CityPdRegisterError::Payroll);
     }
     Ok(())
@@ -799,6 +840,11 @@ pub(crate) fn encode(
         (Some(_), Some(_)) => 3,
         (None, Some(_)) => return Err(CityPdRegisterError::Framing),
     }];
+    // Tags 4, 5 and 6 carry the same sections plus the two office hour counts.
+    // Keep the earlier bytes exactly where the grant alone sets the budget.
+    if register.office_hours.is_some() {
+        output[0] += 3;
+    }
     section(
         &mut output,
         &babylon_practice_contract::encode_city_pd_config(&register.config)
@@ -868,8 +914,12 @@ pub(crate) fn encode(
         section(
             &mut output,
             &babylon_practice_contract::encode_city_pd_detention_record(record)
-                .map_err(|_| CityPdRegisterError::Framing)?,
+                .map_err(CityPdRegisterError::Detention)?,
         )?;
+    }
+    if let Some(hours) = register.office_hours {
+        append(&mut output, &hours.funded.to_be_bytes())?;
+        append(&mut output, &hours.normal.to_be_bytes())?;
     }
     Ok(output)
 }
@@ -926,10 +976,11 @@ pub(crate) fn decode(
     }
     let resolver = resolver.ok_or(CityPdRegisterError::Binding)?;
     let mut cursor = Cursor { bytes, position: 0 };
-    let (with_tree, with_detention) = match cursor.array::<1>()? {
-        [1] => (false, false),
-        [2] => (true, false),
-        [3] => (true, true),
+    let [tag] = cursor.array::<1>()?;
+    let (with_tree, with_detention) = match tag {
+        1 | 4 => (false, false),
+        2 | 5 => (true, false),
+        3 | 6 => (true, true),
         _ => return Err(CityPdRegisterError::Framing),
     };
     let config = babylon_practice_contract::decode_city_pd_config(cursor.section()?)
@@ -979,8 +1030,16 @@ pub(crate) fn decode(
     let detention = if with_detention {
         Some(
             babylon_practice_contract::decode_city_pd_detention_record(cursor.section()?)
-                .map_err(|_| CityPdRegisterError::Framing)?,
+                .map_err(CityPdRegisterError::Detention)?,
         )
+    } else {
+        None
+    };
+    let office_hours = if tag >= 4 {
+        Some(OfficeHours {
+            funded: u64::from_be_bytes(cursor.array()?),
+            normal: u64::from_be_bytes(cursor.array()?),
+        })
     } else {
         None
     };
@@ -998,6 +1057,7 @@ pub(crate) fn decode(
         attempts,
         state_tree,
         detention,
+        office_hours,
     };
     if encode(Some(&result), catalog, material, tick, Some(resolver))? != bytes {
         return Err(CityPdRegisterError::Framing);
@@ -1152,6 +1212,7 @@ mod tests {
             payroll_site_account_id: [18; 32],
             payroll_positions: 3_529,
             payroll_hours_per_position: 160,
+            payroll_site_hours: None,
             payroll_micros: 13_551_360_000_000,
             visits_per_period: 1,
             content_digest: [8; 32],
@@ -1254,6 +1315,26 @@ mod tests {
         appropriation.treatment = PublicTransferTreatment::AgencyAppropriation;
         assert_eq!(
             validate_payroll_grant(&config, &[elsewhere, appropriation]),
+            Err(CityPdRegisterError::Payroll)
+        );
+    }
+
+    #[test]
+    fn a_municipal_office_cannot_move_the_force_to_another_employer() {
+        let (config, ..) = paid_fixture();
+        let mut grant = grant_line(&config, config.payroll_micros);
+        grant.treatment = PublicTransferTreatment::CityOfficeGrant;
+        grant.recipient = AccountId::Public(PublicAccountId::from_bytes([99; 32]));
+        let mut payroll = grant_line(&config, config.payroll_micros);
+        payroll.treatment = PublicTransferTreatment::AgencyPayroll;
+        assert_eq!(
+            validate_payroll_grant(&config, &[grant.clone(), payroll.clone()]),
+            Ok(())
+        );
+        payroll.recipient = AccountId::Site(SiteId::from_bytes([98; 32]));
+        let direct = grant_line(&config, config.payroll_micros);
+        assert_eq!(
+            validate_payroll_grant(&config, &[grant, payroll, direct]),
             Err(CityPdRegisterError::Payroll)
         );
     }

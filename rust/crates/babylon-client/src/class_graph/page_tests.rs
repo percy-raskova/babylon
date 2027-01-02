@@ -10,15 +10,14 @@ use std::time::{Duration, Instant};
 
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
-    ClassRelation, ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot,
-    ObserverVisibility,
+    ClassRelation, ObserverEconomyError, ObserverEconomySnapshot, ObserverVisibility,
 };
 use babylon_persistence::ArchiveSubjectKind;
 use bevy::prelude::*;
 use uuid::Uuid;
 
 use super::read::support as reading;
-use super::read::{Answer, ClassGraph, ClassGraphKey, ClassGraphReading, Source};
+use super::read::{Access, Answer, ClassGraph, ClassGraphKey, ClassGraphReading, Source};
 use crate::classes::mapping::fixture;
 use crate::classes::{self, ClassesCommand};
 use crate::navigation::{support, MapRail, NavigationSnapshot, Perspective, Place};
@@ -156,9 +155,9 @@ static HELD_GRAPH_READS: AtomicUsize = AtomicUsize::new(0);
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn held_graph_source(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+fn held_graph_source(_: Access, _: &ClassGraphKey) -> Answer {
     HELD_GRAPH_READS.fetch_add(1, Ordering::SeqCst);
-    Ok(full_wayne())
+    Ok(full_wayne().into())
 }
 
 #[test]
@@ -209,12 +208,12 @@ static PAGE_GRAPH_RELEASED: AtomicBool = AtomicBool::new(false);
 
 /// A read that takes its time, as the read of the database does: it answers once the test
 /// lets it, and gives up after its patience so that a failed test leaves no thread.
-fn slow_graph_source(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+fn slow_graph_source(_: Access, _: &ClassGraphKey) -> Answer {
     PAGE_GRAPH_READS.fetch_add(1, Ordering::SeqCst);
     let started = Instant::now();
     while started.elapsed() < PATIENCE {
         if PAGE_GRAPH_RELEASED.load(Ordering::SeqCst) {
-            return Ok(full_wayne());
+            return Ok(full_wayne().into());
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -274,8 +273,8 @@ fn a_class_page_the_client_holds_no_graph_of_shows_its_text_at_once_and_is_read_
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn wayne_graph_source(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(full_wayne())
+fn wayne_graph_source(_: Access, _: &ClassGraphKey) -> Answer {
+    Ok(full_wayne().into())
 }
 
 #[test]
@@ -291,7 +290,7 @@ fn a_known_only_class_page_gets_nothing_of_the_graph_the_client_holds() {
         .resource_mut::<WikiNavigation>()
         .open(class_page(
             ClassRelation::LabourAristocracy,
-            "Labour aristocracy of Wayne County",
+            "Labor aristocracy of Wayne County",
         ));
     let read = installed(&mut app);
     assert_eq!(read.request.visibility, ObserverVisibility::KnownPreview);

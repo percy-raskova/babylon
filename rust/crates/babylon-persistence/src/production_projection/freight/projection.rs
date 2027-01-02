@@ -6,9 +6,9 @@ use super::super::outbound::{CompletedPeriod, OutboundFact};
 use super::super::ProductionProjectionError;
 
 use crate::production_observation::{
-    CompletedProductionFreightCapacity, FreightOrderRegistry, ProductionCapacityKind,
+    CompletedProductionFreightCapacity, FreightOrderRegistry, Names, ProductionCapacityKind,
     ProductionFreightCapacityAccount, ProductionFreightCapacityOrder,
-    ProductionFreightOrderDefinition, ProductionFreightReservation,
+    ProductionFreightOrderDefinition, ProductionFreightReservation, SharedText,
 };
 
 use babylon_material_circuit::{
@@ -19,7 +19,6 @@ use babylon_material_circuit::{
 use babylon_tick::material_world::MaterialTickReceipts;
 
 use super::super::outbound;
-use crate::michigan_economy;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
 use crate::production_observation::ProductionAidCapacityOrder;
@@ -45,7 +44,7 @@ pub(in crate::production_projection) struct CompletedReservations {
 
 pub(in crate::production_projection) struct OrderDefinitions {
     pending: Vec<Option<ProductionFreightCapacityOrder>>,
-    references: Vec<Option<String>>,
+    references: Vec<Option<SharedText>>,
 }
 
 impl OrderDefinitions {
@@ -60,7 +59,7 @@ impl OrderDefinitions {
         &mut self,
         ordinal: usize,
         definitions: &mut FreightOrderRegistry,
-    ) -> Result<String> {
+    ) -> Result<SharedText> {
         let reference = self
             .references
             .get_mut(ordinal)
@@ -270,6 +269,7 @@ pub(in crate::production_projection) fn project_with_labels(
         }
     }
     let mut definitions = FreightOrderRegistry::default();
+    let mut names = Names::default();
     let accounts = principals
         .into_iter()
         .map(|(id, participating)| {
@@ -293,8 +293,8 @@ pub(in crate::production_projection) fn project_with_labels(
                 return Err(ProductionProjectionError::State);
             }
             Ok(ProductionFreightCapacityAccount {
-                corridor_id: michigan_economy::digest_hex(&id.as_bytes()),
-                corridor_label: label(id).ok_or(ProductionProjectionError::Content)?,
+                corridor_id: names.id(id.as_bytes()),
+                corridor_label: label(id).ok_or(ProductionProjectionError::Content)?.into(),
                 kind: if participating.merchants.is_empty() {
                     ProductionCapacityKind::Transport
                 } else {
@@ -303,12 +303,12 @@ pub(in crate::production_projection) fn project_with_labels(
                 merchant_site_ids: participating
                     .merchants
                     .iter()
-                    .map(|id| michigan_economy::digest_hex(&id.as_bytes()))
+                    .map(|id| names.id(id.as_bytes()))
                     .collect(),
                 route_ids: participating
                     .routes
                     .iter()
-                    .map(|id| michigan_economy::digest_hex(&id.as_bytes()))
+                    .map(|id| names.id(id.as_bytes()))
                     .collect(),
                 next_opening_period: state.period,
                 next_opening_available_grams: current
@@ -324,20 +324,21 @@ pub(in crate::production_projection) fn project_with_labels(
 
 pub(in crate::production_projection) fn capacity_order(
     fact: &OutboundFact,
+    names: &mut Names,
 ) -> Result<ProductionFreightCapacityOrder> {
     let (id, kind) = outbound::identity(fact.id)?;
     Ok(ProductionFreightCapacityOrder {
         supplier_relation_id: fact.route.and(fact.buyer).map(|buyer| {
-            super::super::routes::relation_id((buyer, fact.site, fact.good, fact.unit))
+            names.id(super::super::routes::relation_digest((
+                buyer, fact.site, fact.good, fact.unit,
+            )))
         }),
-        order_id: michigan_economy::digest_hex(&id.as_bytes()),
+        order_id: names.id(id.as_bytes()),
         kind,
-        supplier_site_id: michigan_economy::digest_hex(&fact.site.as_bytes()),
-        route_id: fact
-            .route
-            .map(|id| michigan_economy::digest_hex(&id.as_bytes())),
-        good_id: michigan_economy::digest_hex(&fact.good.as_bytes()),
-        unit_id: michigan_economy::digest_hex(&fact.unit.as_bytes()),
+        supplier_site_id: names.id(fact.site.as_bytes()),
+        route_id: fact.route.map(|id| names.id(id.as_bytes())),
+        good_id: names.id(fact.good.as_bytes()),
+        unit_id: names.id(fact.unit.as_bytes()),
         requested: fact.requested,
         dispatched: fact.quantity,
         withdrawn: fact.withdrawn,
@@ -367,6 +368,7 @@ pub(in crate::production_projection) fn completed_reservations(
     }
     let mut reservations = Reservations::new();
     let mut orders = Vec::new();
+    let mut names = Names::default();
     // A completed zero principal remains visible even after all finite orders finish.
     for id in principals.keys() {
         reservations.entry((*id, prior.period)).or_default();
@@ -375,7 +377,7 @@ pub(in crate::production_projection) fn completed_reservations(
     let merchants: BTreeMap<_, _> = catalog.merchants.iter().map(|r| (r.site_id, r)).collect();
     let dispatches: BTreeMap<_, _> = receipt.dispatches.iter().map(|r| (r.order_id, r)).collect();
     for fact in facts {
-        let order = capacity_order(fact)?;
+        let order = capacity_order(fact, &mut names)?;
         if fact.transport != Some(SupplierTransport::Staged) && !merchants.contains_key(&fact.site)
         {
             continue;

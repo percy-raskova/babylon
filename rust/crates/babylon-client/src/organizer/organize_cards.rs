@@ -11,6 +11,8 @@ use super::strike_cards::Chance;
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
+use crate::class_graph::read;
+use crate::glance::named::Names;
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -19,7 +21,7 @@ use crate::observer_ui::ObserverFontRole;
 use crate::tooltip;
 use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
 use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, SheetLight, Theme};
-use babylon_persistence::runtime_session::OrganizerView;
+use babylon_persistence::runtime_session::{OrganizerView, PeopleThere};
 use babylon_practice_contract::{OrganizerChoice, OrganizerInquiry};
 use bevy::prelude::*;
 
@@ -39,6 +41,15 @@ const RULES: &Rules = &[
         &[
             "We invite the households paid there that are ready to act with us. Those that join are our members there, and then we can call a strike there.",
             "They're as ready as people at our own workplace are, so agitate at ours first.",
+            "Investigate first too. Where we haven't, we ask for no raise, and people have less reason to join.",
+        ],
+    ),
+    (
+        "Who can be won",
+        &[
+            "An hour's pay here buys most workers more hours of the world's labour than they give for it. They have something to lose, so meeting them isn't enough.",
+            "Those left out of the benefits of imperialism have nothing to lose. Once we've come through a fight with the police, the ones our members meet at work come over.",
+            "We count them from the pay that employers report, so people paid off the books or under the legal minimum aren't in it. There are more than we count.",
         ],
     ),
     (
@@ -61,6 +72,8 @@ const RULES: &Rules = &[
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     lead: String,
+    /// The home crew and the largest group missed by the transfer.
+    crews: Vec<String>,
     cost: String,
     cards: Vec<Sheet>,
 }
@@ -69,7 +82,9 @@ pub(super) struct Shown {
 impl Shown {
     /// Every word of the board, a card to a line.
     pub(super) fn words(&self) -> String {
-        let mut words = vec![self.lead.clone(), self.cost.clone()];
+        let mut words = vec![self.lead.clone()];
+        words.extend(self.crews.iter().cloned());
+        words.push(self.cost.clone());
         words.extend(self.cards.iter().map(Sheet::words));
         words.join("\n")
     }
@@ -86,26 +101,56 @@ fn short<'a>(places: &[Place], name: &'a str) -> &'a str {
     }
 }
 
+/// What we know of a strike there: the forecast, or why there is none.
+fn verdict(view: &OrganizerView, place: &Place) -> (Glyph, String) {
+    match (&place.known, place.disclosed) {
+        (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
+        (None, true) => (Glyph::Lens, super::strike_sites::no_forecast(view).into()),
+        (None, false) => (
+            Glyph::Lens,
+            "We haven't looked into it, so we'd ask for no raise there.".into(),
+        ),
+    }
+}
+
 fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     let mut lines = Vec::new();
     if let Some(members) = place.members {
         lines.push((Glyph::People, organize_sites::with_us(members)));
     }
-    lines.push(match (&place.known, place.disclosed) {
-        (Some((_, verdict)), _) => (Glyph::Barricade, format!("{verdict}.")),
-        (None, true) => (
-            Glyph::Lens,
-            "Nobody there was paid a wage last period, so there's no forecast.".into(),
-        ),
-        (None, false) => (Glyph::Lens, "We haven't looked into it.".into()),
-    });
+    if let Some(there) = &place.people {
+        lines.push((Glyph::Factory, organize_sites::left_out(there)));
+        lines.extend(organize_sites::met(there).map(|met| (Glyph::Speech, met)));
+    }
+    let contract = super::strike_sites::contract_at(view, place.workplace);
+    if let Some(contract) = contract {
+        lines.push((
+            Glyph::Barricade,
+            format!(
+                "We won {} more an hour there, through period {}.",
+                crate::human_numbers::money(contract.rise_micros_per_hour),
+                contract.last_period
+            ),
+        ));
+    }
+    // The forecast at a place under contract says only that we have won there, which the line above says better.
+    if contract.is_none() || place.known.is_none() {
+        lines.push(verdict(view, place));
+    }
     if let Some(why) = &place.why_not {
         lines.push((Glyph::Coin, why.clone()));
     }
     if let Some(cut) = super::pay_cuts::card_line(view, place.workplace) {
         lines.push((Glyph::Coin, cut));
     }
-    if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
+    if let Some(there) = super::militia::line(view, place.workplace) {
+        lines.push((Glyph::Flag, there));
+    }
+    if let Some(line) =
+        contract.and_then(|contract| super::strike_sites::bargaining_line(view, contract))
+    {
+        lines.push((Glyph::Megaphone, line));
+    } else if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
         lines.push((Glyph::Megaphone, demand));
     }
     let chance = place.known.as_ref().map(|(chance, _)| *chance);
@@ -121,6 +166,7 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
         } else {
             Ink::Black
         },
+        names: Some(Names::workplace(place.workplace.site_id, read::wayne())),
         lines,
         acts: vec![
             (
@@ -142,8 +188,29 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
 
 /// The county's workplaces as the cards lie: the one the headline names first, so that its controls are in sight,
 /// then the reading's order.
-fn places(view: &OrganizerView) -> Vec<organize_sites::Place> {
-    let mut places = organize_sites::places(view);
+fn places(view: &OrganizerView, people: &[PeopleThere]) -> (Vec<Place>, Option<String>) {
+    let mut places = organize_sites::places(view, people);
+    // Contracts are kept in workplace order. A last chance to make contact comes first.
+    let deadline = view
+        .won_contracts
+        .iter()
+        .filter_map(|contract| {
+            let action = super::strike_sites::bargaining_contact(view, contract)?;
+            let index = places
+                .iter()
+                .position(|row| row.workplace == contract.workplace())?;
+            Some((contract.last_period, index, action))
+        })
+        .min_by_key(|(last, _, _)| *last);
+    if let Some((last, index, action)) = deadline {
+        places[..=index].rotate_right(1);
+        let headline = format!(
+            "Bargaining at {} runs through period {last}. {action} {}",
+            places[0].name,
+            super::strike_sites::RENEWS
+        );
+        return (places, Some(headline));
+    }
     let named =
         organize_sites::known_win(view).or_else(|| organize_sites::first_to_investigate(view));
     if let Some(at) = places
@@ -152,7 +219,7 @@ fn places(view: &OrganizerView) -> Vec<organize_sites::Place> {
     {
         places[..=at].rotate_right(1);
     }
-    places
+    (places, None)
 }
 
 /// The board in one sentence: where to go next.
@@ -189,14 +256,21 @@ fn why_there(view: &OrganizerView) -> &'static str {
 /// What the board shows of the live period, or `None` where there is nowhere else to organize.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
-    let places = places(view);
+    let (places, deadline) = places(view, &client.people_there);
+    let (headline, why) =
+        deadline.map_or_else(|| (lead(view), why_there(view)), |message| (message, ""));
     (!places.is_empty()).then(|| Shown {
-        lead: lead(view),
+        lead: headline,
+        crews: organize_sites::our_crew(view, &client.people_there)
+            .into_iter()
+            .chain(organize_sites::most_left_out(view, &client.people_there))
+            .collect(),
         cost: format!(
-            "{}Investigating takes {} of our organizer-hours, and organizing takes {}.",
-            why_there(view),
+            "{}Investigating takes {} of our organizer-hours, and organizing takes {}.{}",
+            why,
             view.inquiry_hours,
-            view.contact_hours
+            view.contact_hours,
+            super::act_costs::invites(view).map_or_else(String::new, |uses| format!(" {uses}"))
         ),
         cards: places
             .iter()
@@ -251,8 +325,11 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
     head.spawn(ui::text(organize_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
+    for line in &shown.crews {
+        head.spawn(ui::text(line, 16.0, theme::PAPER));
+    }
     rule_boxes::headings(head, RULE, RULES);
-    head.spawn(ui::text(&shown.cost, 14.0, theme::GRAY));
+    head.spawn(ui::text(&shown.cost, 15.0, theme::PAPER));
     sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);
 }
 

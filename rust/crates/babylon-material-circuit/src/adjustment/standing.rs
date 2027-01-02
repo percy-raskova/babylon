@@ -285,6 +285,23 @@ fn persons_by_site(
     Ok(sites)
 }
 
+/// The people a workplace still employs who were out this period: the hours withheld over the hours of a person,
+/// rounded down. Someone who struck and then retired or died within the period (ADR476) withheld hours there and is
+/// employed there no longer, so they are never more than the `employed`.
+///
+/// # Errors
+/// `Arithmetic` for hours a person of 0.
+pub(crate) fn people_out(
+    withheld: u64,
+    hours_per_person: u64,
+    employed: u64,
+) -> Result<u64, MaterialCircuitError> {
+    withheld
+        .checked_div(hours_per_person)
+        .map(|people| people.min(employed))
+        .ok_or(MaterialCircuitError::Arithmetic)
+}
+
 /// Test every workplace of the staffing state at the close of `period`, from the period's member labor
 /// receipts, the closed state's cash, and the hours withheld at each workplace (PF2).
 ///
@@ -326,9 +343,7 @@ pub(crate) fn test_workplaces(
             rate: wages.get(&site).copied().unwrap_or(0),
         };
         let struck = match withheld.get(&site) {
-            Some(hours) => hours
-                .checked_div(hours_per_person)
-                .ok_or(MaterialCircuitError::Arithmetic)?,
+            Some(hours) => people_out(*hours, hours_per_person, employed)?,
             None => 0,
         };
         let verdict = judge_struck(previous.hold_of(site), &test, struck)?;

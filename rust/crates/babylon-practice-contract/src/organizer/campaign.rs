@@ -46,14 +46,15 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::{
-    OrganizerChoice, OrganizerCommonLand, OrganizerConfig, OrganizerError, OrganizerMemberContacts,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
-    OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
+    OrganizerCare, OrganizerChoice, OrganizerCommonLand, OrganizerConfig, OrganizerError,
+    OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeTerms,
 };
 use crate::{
     CountyDebtOrder, CountyGovernmentTerms, EnactingAct, EventId, FloorStep, GovernmentError,
     LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizationMemberId, PartyLine,
-    Programme, ReliefStep, Road,
+    Programme, ReliefStep, Road, StreetPolicing,
 };
 
 /// Observed: the fee a candidate for a county commission pays the county clerk with the filing,
@@ -281,6 +282,8 @@ pub enum OrganizerBill {
     OrderWhenShort(CountyDebtOrder),
     PrivatePayFloor(OrganizerRate),
     CountyRelief(OrganizerReliefUnit),
+    /// How the police go after the street (ADR492).
+    StreetPolicing(StreetPolicing),
 }
 
 impl OrganizerBill {
@@ -289,7 +292,7 @@ impl OrganizerBill {
     pub const fn is_valid(self) -> bool {
         match self {
             Self::CountyPayFloor(rate) | Self::PrivatePayFloor(rate) => rate.hourly_micros > 0,
-            Self::OrderWhenShort(_) => true,
+            Self::OrderWhenShort(_) | Self::StreetPolicing(_) => true,
             Self::CountyRelief(unit) => unit.unit_micros > 0,
         }
     }
@@ -302,6 +305,7 @@ impl OrganizerBill {
             Self::OrderWhenShort(_) => Lever::OrderWhenShort,
             Self::PrivatePayFloor(_) => Lever::PrivatePayFloor,
             Self::CountyRelief(_) => Lever::CountyRelief,
+            Self::StreetPolicing(_) => Lever::StreetPolicing,
         }
     }
 
@@ -325,6 +329,7 @@ impl OrganizerBill {
         let value = match self {
             Self::CountyPayFloor(rate) | Self::PrivatePayFloor(rate) => floor(rate),
             Self::OrderWhenShort(order) => LawValue::DebtOrder(order),
+            Self::StreetPolicing(policy) => LawValue::Policing(policy),
             Self::CountyRelief(unit) => LawValue::ReliefUnit(vec![ReliefStep {
                 from_period,
                 unit_micros: unit.unit_micros,
@@ -360,6 +365,8 @@ pub struct OrganizerProgramme {
     pub private_pay_floor: Option<OrganizerRate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub county_relief: Option<OrganizerReliefUnit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_policing: Option<StreetPolicing>,
 }
 
 impl OrganizerProgramme {
@@ -372,6 +379,7 @@ impl OrganizerProgramme {
             .chain(self.order_when_short.map(OrganizerBill::OrderWhenShort))
             .chain(self.private_pay_floor.map(OrganizerBill::PrivatePayFloor))
             .chain(self.county_relief.map(OrganizerBill::CountyRelief))
+            .chain(self.street_policing.map(OrganizerBill::StreetPolicing))
             .collect()
     }
 
@@ -404,7 +412,8 @@ impl OrganizerProgramme {
 }
 
 /// Where the members' contact hours go: to their workplaces, to doors in the home district for a campaign
-/// (design B.6), or to common land (ADR441). Never to two of them.
+/// (design B.6), to common land (ADR441), to a care program, or to a strike at another workplace (ADR506). Never to two
+/// of them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrganizerMemberHours {
@@ -412,6 +421,10 @@ pub enum OrganizerMemberHours {
     Workplaces,
     Doors,
     CommonLand,
+    /// They look after the county's people who go without care: a clinic, a school, someone to mind the children.
+    Care,
+    /// The members who work elsewhere give their hours to the strike at this workplace (ADR506 R7).
+    Strike(OrganizerStrikeTerms),
 }
 
 /// A member of the roster filed for a seat: the seat, the member, the road, the period the filing
@@ -621,11 +634,17 @@ fn standing<'a>(
         })
 }
 
-/// Where the members' contact hours go in the state's period: to common land while the order that sent them there
-/// stands, else to doors while a campaign's order sends them there, else to their workplaces.
+/// Where the members' contact hours go in the state's period: to common land, a care program or a strike while the order
+/// that sent them there stands, else to doors while a campaign's order sends them there, else to their workplaces.
 pub(super) fn members_go(config: &OrganizerConfig, state: &OrganizerState) -> OrganizerMemberHours {
     if state.members_on_common_land {
         return OrganizerMemberHours::CommonLand;
+    }
+    if state.members_giving_care {
+        return OrganizerMemberHours::Care;
+    }
+    if let Some(place) = state.members_at_strike {
+        return OrganizerMemberHours::Strike(place);
     }
     standing(config, state, state.period).map_or(OrganizerMemberHours::Workplaces, |campaign| {
         campaign.members_to
@@ -660,6 +679,25 @@ pub(super) fn common_land(
     })
 }
 
+/// What the organization knows of its members' care program, where the campaign offers one.
+pub(super) fn care(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) -> Option<OrganizerCare> {
+    config.organization?.care?;
+    Some(OrganizerCare {
+        ordered: state.members_giving_care,
+        hours: journal.care_hours(),
+        members: has_members_to_send(config, state),
+    })
+}
+
+/// Whether the members' hours go to one of the programs that take the hours of their own: common land or care.
+const fn at_a_program(state: &OrganizerState) -> bool {
+    state.members_on_common_land || state.members_giving_care
+}
+
 /// The organizer hours an act of the campaign costs: a contact's hours for every act but the
 /// members' order, which costs none. `None` for a choice that is no act of the campaign.
 pub(super) const fn act_hours(config: &OrganizerConfig, choice: OrganizerChoice) -> Option<u64> {
@@ -682,7 +720,7 @@ pub(super) fn refusal(
     period: u64,
 ) -> Option<OrganizerRefusal> {
     act_hours(config, choice)?;
-    if let Some(admitted) = common_land_order(config, state, choice) {
+    if let Some(admitted) = order_without_a_campaign(config, state, choice) {
         return admitted.err();
     }
     let (Some(terms), Some(book)) = (&config.election, &state.election) else {
@@ -719,9 +757,9 @@ pub(super) fn refusal(
     }
 }
 
-/// Whether an order that sends the members to common land, or brings them back from it, is admitted (ADR441); it
-/// needs no campaign. `None` for every other choice.
-fn common_land_order(
+/// Whether an order that sends the members to common land (ADR441), a care program or a strike (ADR506), or brings them
+/// back, is admitted; it needs no campaign. `None` for every other choice.
+fn order_without_a_campaign(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
@@ -729,19 +767,30 @@ fn common_land_order(
     let OrganizerChoice::SendMembers { to } = choice else {
         return None;
     };
-    let common_land = config
-        .organization
-        .is_some_and(|terms| terms.common_land_hours > 0);
+    let offers =
+        |of: fn(&OrganizerOrganizationTerms) -> bool| config.organization.as_ref().is_some_and(of);
     match to {
-        OrganizerMemberHours::CommonLand if !common_land => {
+        OrganizerMemberHours::CommonLand if !offers(|terms| terms.common_land_hours > 0) => {
             Some(Err(OrganizerRefusal::InvalidCommand))
         }
-        OrganizerMemberHours::CommonLand => Some(if has_members_to_send(config, state) {
-            Ok(())
-        } else {
-            Err(OrganizerRefusal::NoMemberToName)
-        }),
-        OrganizerMemberHours::Workplaces if state.members_on_common_land => Some(Ok(())),
+        OrganizerMemberHours::Care if !offers(|terms| terms.care.is_some()) => {
+            Some(Err(OrganizerRefusal::InvalidCommand))
+        }
+        OrganizerMemberHours::CommonLand | OrganizerMemberHours::Care => {
+            Some(if has_members_to_send(config, state) {
+                Ok(())
+            } else {
+                Err(OrganizerRefusal::NoMemberToName)
+            })
+        }
+        OrganizerMemberHours::Strike(place) => {
+            Some(super::strike_help::refusal(config, state, place).map_or(Ok(()), Err))
+        }
+        OrganizerMemberHours::Workplaces
+            if at_a_program(state) || state.members_at_strike.is_some() =>
+        {
+            Some(Ok(()))
+        }
         OrganizerMemberHours::Workplaces | OrganizerMemberHours::Doors => None,
     }
 }
@@ -942,15 +991,21 @@ pub(super) fn send_members(
     period: u64,
 ) -> Result<(), OrganizerError> {
     next.prison_work = None;
-    let from_land = next.members_on_common_land;
+    let sent = |state: &OrganizerState| at_a_program(state) || state.members_at_strike.is_some();
+    let were_sent = sent(next);
     next.members_on_common_land = to == OrganizerMemberHours::CommonLand;
-    let campaign = if next.members_on_common_land {
+    next.members_giving_care = to == OrganizerMemberHours::Care;
+    next.members_at_strike = match to {
+        OrganizerMemberHours::Strike(place) => Some(place),
+        _ => None,
+    };
+    let campaign = if sent(next) {
         OrganizerMemberHours::Workplaces
     } else {
         to
     };
-    // An order about common land stands without a campaign; one that stands forgets its doors.
-    if (from_land || next.members_on_common_land) && standing(config, next, period).is_none() {
+    // An order about a program or a strike stands without a campaign; one that stands forgets its doors.
+    if (were_sent || sent(next)) && standing(config, next, period).is_none() {
         return Ok(());
     }
     standing_mut(config, next, period)?.members_to = campaign;
@@ -964,16 +1019,13 @@ pub(super) fn record_member_contacts(
     state: &mut OrganizerState,
     contacts: &[OrganizerMemberContacts],
 ) -> Result<(), OrganizerError> {
-    if contacts.is_empty() || standing(config, state, state.period).is_none() {
+    if contacts.iter().all(|row| row.standing) || standing(config, state, state.period).is_none() {
         return Ok(());
     }
     let period = state.period;
     let campaign = standing_mut(config, state, period)?;
-    // The hours given at a prison or on common land carry no programme (ADR452, ADR441).
-    for row in contacts
-        .iter()
-        .filter(|row| !row.on_common_land && row.at_prison.is_none())
-    {
+    // The hours given at a prison or to a program carry no programme (ADR452, ADR441).
+    for row in contacts.iter().filter(|row| row.at_doors || row.at_work()) {
         if row.at_doors {
             campaign.doors = campaign
                 .doors

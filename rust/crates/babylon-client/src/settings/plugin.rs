@@ -1,10 +1,12 @@
 //! `SettingsPlugin`: the settings in play at launch, the page's systems, and the write of each
 //! change.
 
+use babylon_persistence::material_runtime::decision_host::DecisionHost;
 use bevy::prelude::*;
 
 use super::page::{self, LanePoll, SettingInput};
 use super::store::{self, SettingsStore};
+use crate::game_dice::NextDice;
 use crate::navigation::GodMode;
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_focus::ObserverFocusSystems;
@@ -21,7 +23,8 @@ pub(crate) struct SettingsPlugin;
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SettingsStore>()
-            .init_resource::<LanePoll>()
+            .insert_resource(LanePoll::for_launch(DecisionHost::allowed_at_launch()))
+            .init_resource::<NextDice>()
             .add_message::<SettingInput>()
             .add_systems(Startup, apply_at_launch)
             .add_systems(
@@ -32,7 +35,7 @@ impl Plugin for SettingsPlugin {
                 Update,
                 (
                     page::fill_slots,
-                    (page::arrow_keys, page::apply_inputs)
+                    (page::arrow_keys, page::type_dice, page::apply_inputs)
                         .chain()
                         .in_set(ObserverSet::Input)
                         .before(crate::observer_ui::keyboard),

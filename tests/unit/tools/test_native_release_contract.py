@@ -44,6 +44,17 @@ def _check_pins(root: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_ordinary_ci_never_needs_installed_weights_or_a_service() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert workflow["env"]["BABYLON_NO_MODELS"] == "1"
+    assert workflow["env"]["BABYLON_OFFLINE"] == "1"
+    assert any(
+        "--features local-narration" in step.get("run", "") and "dispatch::" in step["run"]
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+    )
+
+
 def test_native_release_pins_validate_without_retired_environment_files(tmp_path: Path) -> None:
     result = _check_pins(_pin_fixture(tmp_path))
     assert result.returncode == 0, result.stdout + result.stderr
@@ -89,7 +100,9 @@ def test_missing_native_release_pin_refuses(tmp_path: Path, path: str) -> None:
 
 def _steps(name: str, job: str) -> list[dict[str, Any]]:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
-    return workflow["jobs"][job]["steps"]
+    steps = workflow["jobs"][job]["steps"]
+    assert isinstance(steps, list) and all(isinstance(step, dict) for step in steps)
+    return steps
 
 
 def test_retired_channel_has_no_live_installer_or_workflow() -> None:
@@ -186,11 +199,18 @@ def test_the_debian_package_is_built_from_the_download_and_exercised_before_uplo
     )
     assert smoke < build < exercise < upload
     assert "linux-x86_64.tar.gz" in runs[build]
+    assert "--features babylon-client/local-narration" in "\n".join(runs[:smoke])
+    assert "package_setup.py" in runs[build]
+    assert 'sha256sum --check "babylon-setup-${RELEASE_VERSION}.pyz.sha256"' in runs[build]
     assert "dist/release/*.deb" in steps[upload]["with"]["path"]
+    assert "dist/release/*.pyz" in steps[upload]["with"]["path"]
+    assert "dist/release/*.sha256" in steps[upload]["with"]["path"]
     script = (ROOT / "tools/release/exercise_deb.sh").read_text()
     order = [
         '/install-packages "$PACKAGE"',
-        "play --smoke --preset national-world",
+        "BABYLON_NO_MODELS=1 BABYLON_OFFLINE=1 play --smoke",
+        "test ! -e /home/player/.local/share/babylon/models",
+        "play --smoke --preset national-world --decision-model",
         "dpkg --verify babylon",
         "apt-get remove --yes babylon",
         "docker volume rm",
@@ -198,6 +218,7 @@ def test_the_debian_package_is_built_from_the_download_and_exercised_before_uplo
     assert [script.index(step) for step in order] == sorted(script.index(step) for step in order)
     promotion = "\n".join(step.get("run", "") for step in _steps("release.yml", "release"))
     assert "release-download/*.deb" in promotion
+    assert "release-download/*.pyz" in promotion
 
 
 def test_a_package_change_runs_the_release_steps_on_its_own_pull_request() -> None:
@@ -220,6 +241,8 @@ def test_a_package_change_runs_the_release_steps_on_its_own_pull_request() -> No
     assert uploads == [steps[-1]]
     assert "/exercise-deb /babylon.deb" in steps[-2]["run"]
     assert uploads[0]["with"]["name"] == "native-linux-x86_64-pr-test"
+    assert "dist/release/*.pyz" in uploads[0]["with"]["path"]
+    assert "dist/release/*.pyz.sha256" in uploads[0]["with"]["path"]
     assert "if" not in uploads[0]
 
 

@@ -18,7 +18,7 @@ mod opening_census;
 use opening_census::{MAX_GZ_BYTES, MAX_JSON_BYTES};
 
 /// The sha256 of the census text (never of the gzipped file): the builder names the census by it.
-const CENSUS_TEXT_SHA256: &str = "c04ae30cf1342d4906f9321f17716e0da6b732565419ac8bb859ddc4e5e679d9";
+const CENSUS_TEXT_SHA256: &str = "db33dc538335b0fade5f3f1146def9c7ebb4f35cb90e974ec1a68c4c746c7d25";
 
 const SCENARIO: &str = include_str!("../../../../content/scenarios/national-rebuilt/defines.toml");
 
@@ -63,7 +63,7 @@ fn members(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
 
 /// The handling lines of consumer goods in the rebuilt text, with the grams line that fixes them to it.
 const CONSUMER_GOODS_HANDLING: &str =
-    "grams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\n";
+    "grams_per_unit = 4\nhandling_hours = 1\nhandling_units = 104\n";
 
 /// The text with `old` replaced by `new`; `old` must be in it exactly once.
 fn replace_once(text: &str, old: &str, new: &str) -> String {
@@ -88,6 +88,7 @@ fn the_census_scenario_makes_three_edits() {
         wants,
         [
             ("business_services", 1),
+            ("cars", 1),
             ("consumer_goods", 1),
             ("leisure", 1)
         ]
@@ -96,18 +97,18 @@ fn the_census_scenario_makes_three_edits() {
         .handling
         .expect("handling");
     // The rebuilt text has its own handling row on consumer goods, which the census scenario keeps.
-    assert_eq!((handling.hours, handling.units), (2, 21));
+    assert_eq!((handling.hours, handling.units), (1, 104));
     // A text with neither handling line gets both, one hour and one unit.
-    let bare = replace_once(SCENARIO, CONSUMER_GOODS_HANDLING, "grams_per_unit = 36\n");
+    let bare = replace_once(SCENARIO, CONSUMER_GOODS_HANDLING, "grams_per_unit = 4\n");
     let bare_policy = NationalGamePolicy::parse(&opening_census::census_scenario(&bare))
         .expect("the census scenario admits");
     let added = bare_policy.commodities["consumer_goods"]
         .handling
         .expect("handling");
     assert_eq!((added.hours, added.units), (1, 1));
-    // The text has one `country_services` line and three want rows, and nothing else of it moved.
+    // The text has one `country_services` line and four want rows, and nothing else of it moved.
     assert_eq!(text.matches("country_services").count(), 1);
-    assert_eq!(text.matches("[[household_wants]]").count(), 3);
+    assert_eq!(text.matches("[[household_wants]]").count(), 4);
 }
 
 #[test]
@@ -119,7 +120,7 @@ fn the_census_scenario_replaces_what_the_text_has() {
             "country_services = [\n  \"housing\",\n]\n",
         ),
         CONSUMER_GOODS_HANDLING,
-        "grams_per_unit = 36\nhandling_hours = 2\nhandling_units = 3\n",
+        "grams_per_unit = 4\nhandling_hours = 2\nhandling_units = 3\n",
     ) + "\n[[household_wants]]\ngood = \"leisure\"\ntier = \"comfort\"\nbasis = \"persons\"\nunits_per_basis = 9\n";
     let text = opening_census::census_scenario(&own);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
@@ -127,7 +128,7 @@ fn the_census_scenario_replaces_what_the_text_has() {
         policy.country_services,
         ["business_services", "leisure", "utility"]
     );
-    assert_eq!(policy.household_wants.len(), 3);
+    assert_eq!(policy.household_wants.len(), 4);
     assert!(policy
         .household_wants
         .iter()
@@ -144,7 +145,7 @@ fn the_census_scenario_adds_only_the_handling_line_the_text_lacks() {
     let own = replace_once(
         SCENARIO,
         CONSUMER_GOODS_HANDLING,
-        "grams_per_unit = 36\nhandling_units = 3\n",
+        "grams_per_unit = 4\nhandling_units = 3\n",
     );
     let text = opening_census::census_scenario(&own);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
@@ -209,19 +210,16 @@ fn nation(census: &Value, block: &str, field: &str) -> u128 {
         .sum()
 }
 
-/// 316 parts over 187 hubs, each named by its hub.
+/// One part a hub, each named by its hub: a region is not split (ADR550).
 fn check_parts(places: &Value) {
-    assert_eq!(members(places).count(), 316);
+    assert_eq!(members(places).count(), 187);
     let hubs: BTreeSet<&str> = members(places)
         .map(|(_, part)| part["hub"].as_str().expect("a hub"))
         .collect();
     assert_eq!(hubs.len(), 187);
     for (label, part) in members(places) {
         let hub = part["hub"].as_str().expect("a hub");
-        assert!(
-            label == hub || label.starts_with(&format!("{hub}/")),
-            "{label}"
-        );
+        assert_eq!(label, hub);
     }
 }
 

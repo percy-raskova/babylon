@@ -11,19 +11,24 @@ launch goes on from where the last one stopped.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
+import json
 import os
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
 import tomllib
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
+from http.client import HTTPException
 from pathlib import Path
-from typing import Final, TextIO
+from typing import BinaryIO, Final, TextIO
 
 CHUNK: Final = 1 << 20
 # Without one byte in this time the connection counts as lost.
@@ -37,6 +42,14 @@ SPARE_BYTES: Final = 1 << 30
 COPIES: Final = "https://github.com/percy-raskova/babylon/releases/download/model-copies"
 # The server says so for now, and the same address can work later.
 PASSING_REFUSALS: Final = frozenset({408, 425, 429})
+
+
+def offline(environment: Mapping[str, str]) -> bool:
+    """Both model providers honor the same offline request, including a nonnumeric value."""
+    return any(
+        environment.get(flag, "").strip().lower() not in {"", "0", "no", "off", "false"}
+        for flag in ("BABYLON_OFFLINE", "HF_HUB_OFFLINE")
+    )
 
 
 class DecisionModelError(RuntimeError):
@@ -87,6 +100,105 @@ WEIGHTS: Final = Download(
 WEIGHTS_FILE: Final = "d1-2B-Q8_0.gguf"
 
 
+class ModelsBusy(DecisionModelError):
+    """Another installer already owns this folder."""
+
+
+@contextmanager
+def locked_folder(folder: Path) -> Iterator[int]:
+    """Pin the managed model directory while either installer writes it."""
+    if not folder.is_absolute() or ".." in folder.parts:
+        raise ValueError("Use an absolute data folder without parent traversals.")
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open("/", flags)
+    try:
+        for component in folder.parts[1:]:
+            try:
+                child = os.open(component, flags, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(component, mode=0o700, dir_fd=fd)
+                child = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        if os.fstat(fd).st_uid != os.getuid():
+            raise ValueError("The models folder belongs to another user.")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ModelsBusy("a model installation is already running") from error
+        # Pin all operations to the directory we locked, including across a rename.
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def private_file(path: Path, *, staging: bool) -> BinaryIO:
+    flags = os.O_RDWR | os.O_CREAT if staging else os.O_RDONLY
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+        os.close(fd)
+        raise ValueError("Expected a private regular model file.")
+    return os.fdopen(fd, "r+b" if staging else "rb")
+
+
+def _server_manifest() -> tuple[dict[str, tuple[int, str]], dict[str, str]]:
+    # Derived from the pinned archive. Never load the expected digests from player data.
+    root = Path(__file__).parent
+    if (root / "release").is_dir():
+        root /= "release"
+    path = root / "narrator_server.json"
+    payload = json.loads(path.read_bytes())
+    if payload["archive_sha256"] != SERVER.sha256:
+        raise ValueError("Local model manifest does not match the server release.")
+    files = {name: (size, sha) for name, (size, sha) in payload["files"].items()}
+    return files, payload["links"]
+
+
+def server_present(folder: Path) -> bool:
+    parent = folder / SERVER_FOLDER
+    try:
+        info = parent.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError("Expected a local llama.cpp installation directory.")
+    files, links = _server_manifest()
+    if "llama-server" not in files or set(os.listdir(parent)) != files.keys() | links.keys():
+        raise ValueError("Unexpected contents in the llama.cpp installation.")
+    for name, target in links.items():
+        if os.readlink(parent / name) != target:
+            raise ValueError("Unexpected llama.cpp library link.")
+    for name, (size, expected) in files.items():
+        with private_file(parent / name, staging=False) as member:
+            if name == "llama-server" and not os.fstat(member.fileno()).st_mode & stat.S_IXUSR:
+                raise ValueError("The installed llama-server cannot run.")
+            if not verified(member, size, expected):
+                raise ValueError("The installed llama.cpp files failed verification.")
+    return True
+
+
+def verified(file: BinaryIO, size: int, expected: str) -> bool:
+    if os.fstat(file.fileno()).st_size != size:
+        return False
+    file.seek(0)
+    digest = hashlib.sha256()
+    while block := file.read(CHUNK):
+        digest.update(block)
+    return digest.hexdigest() == expected
+
+
+def weights_present(path: Path) -> bool:
+    """An existing managed file must still match the decision model pin."""
+    try:
+        with private_file(path, staging=False) as stream:
+            if not verified(stream, WEIGHTS.size, WEIGHTS.sha256):
+                raise ValueError("The City PD weights failed verification.")
+    except FileNotFoundError:
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class DecisionModel:
     """Where the program and the model stand once both are complete."""
@@ -99,9 +211,14 @@ class DecisionModel:
         """The files' places in the player's models folder."""
         return cls(folder / SERVER_FOLDER / "llama-server", folder / WEIGHTS_FILE)
 
-    def installed(self) -> bool:
-        """Whether both files are here. A file takes its name only after its digest matched."""
-        return self.server.is_file() and self.weights.is_file()
+    def installed(self, *, check_server: bool = True, check_weights: bool = True) -> bool:
+        """Verify each managed component, including the one beside a player override."""
+        try:
+            if check_server and not server_present(self.weights.parent):
+                return False
+            return not check_weights or weights_present(self.weights)
+        except (ValueError, OSError):
+            return False
 
 
 def wanted(environment: Mapping[str, str]) -> bool:
@@ -209,6 +326,11 @@ def fetch_from(
             raise PinnedFileGoneError(
                 f"{download.label} is no longer published: {error}"
             ) from error
+        except HTTPException as error:
+            # Some protocol errors contain arbitrary response text. Report only their type.
+            raise DecisionModelError(
+                f"{download.label} did not arrive: {type(error).__name__}"
+            ) from error
         except (OSError, urllib.error.URLError) as error:
             raise DecisionModelError(f"{download.label} did not arrive: {error}") from error
         if have < download.size:
@@ -234,8 +356,7 @@ def unpack_server(archive: Path, folder: Path) -> None:
         unpacked = Path(work) / SERVER_FOLDER
         if not (unpacked / "llama-server").is_file():
             raise DecisionModelError("the program's archive has no llama-server")
-        shutil.rmtree(target, ignore_errors=True)
-        unpacked.replace(target)
+        unpacked.rename(target)
 
 
 def install(folder: Path, out: TextIO) -> DecisionModel:
@@ -243,30 +364,47 @@ def install(folder: Path, out: TextIO) -> DecisionModel:
 
     :raises DecisionModelError: when the files cannot be completed; what arrived stays for the next try.
     """
-    model = DecisionModel.under(folder)
-    if model.installed():
-        return model
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        free = shutil.disk_usage(folder).free
-        partial = folder / f"{WEIGHTS_FILE}.part"
-        here = partial.stat().st_size if partial.exists() else 0
-        need = 0 if model.weights.is_file() else WEIGHTS.size - here
-        if free < need + SPARE_BYTES:
-            raise DecisionModelError(
-                f"it needs {(need + SPARE_BYTES) / 10**9:.1f} GB of free disk,"
-                f" and {folder} has {free / 10**9:.1f} GB"
-            )
-        if not model.server.is_file():
-            archive = folder / f"{SERVER_FOLDER}.tar.gz"
-            fetch(SERVER, archive, out)
-            unpack_server(archive, folder)
-            archive.unlink()
-        if not model.weights.is_file():
-            fetch(WEIGHTS, model.weights, out)
-    except (OSError, tarfile.TarError) as error:
+        with locked_folder(folder) as directory:
+            _install_locked(Path(f"/proc/self/fd/{directory}"), out)
+    except (OSError, ValueError, tarfile.TarError) as error:
         raise DecisionModelError(str(error)) from error
-    return model
+    return DecisionModel.under(folder)
+
+
+def _install_locked(folder: Path, out: TextIO) -> None:
+    model = DecisionModel.under(folder)
+    server = server_present(folder)
+    weights = weights_present(model.weights)
+    if server and weights:
+        return
+    free = shutil.disk_usage(folder).free
+    need = 0 if weights else WEIGHTS.size
+    if not weights:
+        partial = folder / f"{WEIGHTS_FILE}.part"
+        try:
+            with private_file(partial, staging=False) as stream:
+                have = os.fstat(stream.fileno()).st_size
+                if have <= need:
+                    need -= have
+        except FileNotFoundError:
+            pass
+    if free < need + SPARE_BYTES:
+        raise DecisionModelError(
+            f"it needs {(need + SPARE_BYTES) / 10**9:.1f} GB of free disk,"
+            f" and {folder} has {free / 10**9:.1f} GB"
+        )
+    if not server:
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".city-pd-") as directory:
+            work = Path(directory)
+            archive = work / "server.tar.gz"
+            fetch(SERVER, archive, out)
+            unpack_server(archive, work)
+            if not server_present(work):
+                raise DecisionModelError("the server is incomplete")
+            (work / SERVER_FOLDER).rename(folder / SERVER_FOLDER)
+    if not weights:
+        fetch(WEIGHTS, model.weights, out)
 
 
 def prepare(folder: Path, environment: Mapping[str, str], out: TextIO) -> bool:

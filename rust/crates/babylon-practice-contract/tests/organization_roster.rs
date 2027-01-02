@@ -302,6 +302,7 @@ fn slice(households: u64, invited_period: u64) -> MemberSlice {
         unit_id: [0x52; 32],
         households,
         invited_period,
+        apart: None,
     }
 }
 
@@ -559,6 +560,9 @@ fn wayne_config() -> OrganizerConfig {
         participants,
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        faction: None,
+        county_lender: None,
+        county_doors: None,
         inquiry_hours: 2,
         contact_hours: 2,
         partner_response_hours: 2,

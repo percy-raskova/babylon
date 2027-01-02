@@ -39,7 +39,14 @@ use crate::{
 
 /// Domain of the detention record's canonical bytes.
 pub const CITY_PD_DETENTION_RECORD_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-detention-record.v1";
-const MAX_BYTES: usize = 1024 * 1024;
+// A single Wayne case named 188 members. One such case per period over
+// 260 periods needs 48,880 (member, record) pairs. Reserve the organizer
+// history's row budget for those pairs. The rest still has one MiB.
+const MAX_RECORD_NAMES: usize = 65_536;
+const BASE_BYTES: usize = 1024 * 1024;
+// Two 32-byte arrays, two u64s, JSON field names and a separating comma
+// at their longest spelling. Bound the input before deserializing.
+const MAX_BYTES: usize = BASE_BYTES + MAX_RECORD_NAMES * 358;
 
 /// Why a detention record is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,9 +221,9 @@ pub struct DocumentedRecord {
     pub acquired_period: u64,
 }
 
-/// City PD held off at the close of a period because watching the
-/// best-documented member still yields records. It keeps the ranking, with
-/// each member's yield, so the full view can show whom it is watching and why.
+/// City PD held off at the close of a period because no member's public acts
+/// outrun what watching them yields. It keeps the ranking, with each member's
+/// two counts, so the full view can show whom it is watching and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DetentionWatch {
@@ -240,13 +247,27 @@ pub struct PendingDetention {
 }
 
 impl PendingDetention {
+    /// The member the decision detains, or none where it is not a detention.
+    #[must_use]
+    pub fn target(&self) -> Option<[u8; 32]> {
+        match &self.decision.decision {
+            CityPdDecision::Detain(intent) => Some(intent.target_member_id),
+            _ => None,
+        }
+    }
+
     /// The decision as [`detention::decide_detention`] made it.
     ///
     /// # Errors
     ///
-    /// Returns [`DetentionRecordError::Pending`] when the ranking is empty.
+    /// Returns [`DetentionRecordError::Pending`] when the ranking does not hold the member the
+    /// decision names.
     pub fn detention_decision(&self) -> Result<DetentionDecision, DetentionRecordError> {
-        let target = *self.ranking.first().ok_or(DetentionRecordError::Pending)?;
+        let target = self
+            .target()
+            .and_then(|target| self.ranking.iter().find(|row| row.participant_id == target))
+            .copied()
+            .ok_or(DetentionRecordError::Pending)?;
         Ok(DetentionDecision::Detain {
             target,
             ranking: self.ranking.clone(),
@@ -466,6 +487,65 @@ const fn pursued(last: u64, period: u64) -> bool {
     period.saturating_sub(last) < PUBLIC_ACT_MEMORY_PERIODS
 }
 
+// Each captured record can name many members. Keep the existing limit on a
+// single record and on distinct cases, independently of their accumulated names.
+fn names_by_record(
+    records: &[DocumentedRecord],
+) -> Result<BTreeMap<[u8; 32], Vec<&DocumentedRecord>>, DetentionRecordError> {
+    if records.len() > MAX_RECORD_NAMES {
+        return Err(DetentionRecordError::SizeLimit);
+    }
+    let mut named = BTreeMap::<[u8; 32], Vec<&DocumentedRecord>>::new();
+    for row in records {
+        let group = named.entry(row.record).or_default();
+        if group.len() == CITY_PD_MAX_ROWS {
+            return Err(DetentionRecordError::SizeLimit);
+        }
+        group.push(row);
+    }
+    if named.len() > CITY_PD_MAX_ROWS {
+        return Err(DetentionRecordError::SizeLimit);
+    }
+    Ok(named)
+}
+
+/// Count first mentions together (ADR361 R1.1). A later record cannot renew
+/// an old tie. Keep only one person's neighbors in memory at a time.
+fn add_new_ties(
+    records: &[DocumentedRecord],
+    members: &mut BTreeMap<[u8; 32], DocumentedParticipant>,
+    recent: impl Fn(u64) -> bool,
+) -> Result<(), DetentionRecordError> {
+    let named = names_by_record(records)?;
+    let mut by_member = BTreeMap::<OrganizationMemberId, Vec<&DocumentedRecord>>::new();
+    for row in records {
+        by_member.entry(row.member).or_default().push(row);
+    }
+    for (member, rows) in by_member {
+        let mut first = BTreeMap::new();
+        for row in rows {
+            for other in &named[&row.record] {
+                if other.member != member {
+                    let both = row.acquired_period.max(other.acquired_period);
+                    first
+                        .entry(other.member)
+                        .and_modify(|period: &mut u64| *period = (*period).min(both))
+                        .or_insert(both);
+                }
+            }
+        }
+        let entry = members
+            .get_mut(&member.to_bytes())
+            .ok_or(DetentionRecordError::File)?;
+        let count = first.values().filter(|&&period| recent(period)).count();
+        entry.new_ties = entry
+            .new_ties
+            .checked_add(count as u64)
+            .ok_or(DetentionRecordError::File)?;
+    }
+    Ok(())
+}
+
 /// The members City PD's file documents, one row a member in member order.
 ///
 /// Each lead is one documented tie of the member it names: loose talk is a
@@ -475,7 +555,10 @@ const fn pursued(last: u64, period: u64) -> bool {
 /// ranking adds the three with no weights, so a member's count is the number
 /// of leads and records that name them. A record the file gained in the
 /// [`DETENTION_WATCH_PERIODS`] periods that end with `period` also counts
-/// toward the member's recent records. `organizer` is the roster identity of
+/// toward the member's recent records. In the same periods the file's new acts
+/// of a member are the public activities it filed, and its new ties the
+/// contacts and commitments it filed and each person whom a record named beside
+/// the member there for the first time, counted once (ADR361 R1.1). `organizer` is the roster identity of
 /// the organization's organizer, whom the ranking leaves out.
 ///
 /// Someone the file has named in none of the [`PUBLIC_ACT_MEMORY_PERIODS`]
@@ -488,7 +571,8 @@ const fn pursued(last: u64, period: u64) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`DetentionRecordError::File`] when a tie count overflows.
+/// Returns [`DetentionRecordError::File`] when a tie count overflows or
+/// [`DetentionRecordError::SizeLimit`] for an oversized history.
 pub fn documented_participants(
     file: &[DocumentedLead],
     records: &[DocumentedRecord],
@@ -513,7 +597,15 @@ pub fn documented_participants(
             commitments: 0,
             public_activities: 0,
             recent_records: 0,
+            new_ties: 0,
+            new_acts: 0,
         }
+    };
+    let recent = |acquired: u64| {
+        acquired <= period
+            && acquired
+                .checked_add(DETENTION_WATCH_PERIODS)
+                .is_none_or(|end| end > period)
     };
     let add = |count: &mut u64| -> Result<(), DetentionRecordError> {
         *count = count.checked_add(1).ok_or(DetentionRecordError::File)?;
@@ -528,21 +620,26 @@ pub fn documented_participants(
             LiberalActKind::ActedWithoutDecision => &mut entry.public_activities,
             LiberalActKind::SkippedAssignedWork => &mut entry.commitments,
         })?;
+        if recent(row.acquired_period) {
+            add(match row.lead.kind {
+                LiberalActKind::LooseTalk | LiberalActKind::SkippedAssignedWork => {
+                    &mut entry.new_ties
+                }
+                LiberalActKind::ActedWithoutDecision => &mut entry.new_acts,
+            })?;
+        }
     }
     for row in records {
         let entry = members
             .entry(row.member.to_bytes())
             .or_insert_with(|| blank(row.member, row.organization_id));
         add(&mut entry.public_activities)?;
-        let recent = row.acquired_period <= period
-            && row
-                .acquired_period
-                .checked_add(DETENTION_WATCH_PERIODS)
-                .is_none_or(|end| end > period);
-        if recent {
+        if recent(row.acquired_period) {
             add(&mut entry.recent_records)?;
+            add(&mut entry.new_acts)?;
         }
     }
+    add_new_ties(records, &mut members, recent)?;
     let last = last_named(file, records);
     Ok(members
         .into_values()
@@ -578,7 +675,9 @@ fn validate_pending(
         money_micros: intent.price_micros,
     };
     let decision = pending.detention_decision()?;
-    let target = pending.ranking[0];
+    let DetentionDecision::Detain { target, .. } = decision else {
+        return Err(E::Pending);
+    };
     if pending.ranking.len() > CITY_PD_MAX_ROWS
         || terms_price.is_some_and(|terms| terms != price)
         || pending.available.money_micros < 0
@@ -593,8 +692,8 @@ fn validate_pending(
                 pending.available,
                 price,
             )
-        // A force detains only once watching no longer yields.
-        || detention::force_yields(kind, &pending.ranking)
+        // A force detains the one its own weighing gives, and only once that is somebody.
+        || detention::force_candidate(kind, &pending.ranking) != Some(target)
         || !ranked(&pending.ranking)
     {
         return Err(E::Pending);
@@ -602,10 +701,11 @@ fn validate_pending(
     Ok(())
 }
 
-/// Check `kind`'s watch: a force watches only while watching still yields.
+/// Check `kind`'s watch: a force watches only while its weighing gives nobody to detain.
 fn validate_watch(kind: ForceKind, watch: &DetentionWatch) -> Result<(), DetentionRecordError> {
     if watch.ranking.len() > CITY_PD_MAX_ROWS
-        || !detention::force_yields(kind, &watch.ranking)
+        || watch.ranking.is_empty()
+        || detention::force_candidate(kind, &watch.ranking).is_some()
         || !ranked(&watch.ranking)
     {
         return Err(DetentionRecordError::Watch);
@@ -626,7 +726,7 @@ fn validate_forces(record: &CityPdDetentionRecord) -> Result<(), DetentionRecord
     }
     let mut targets = BTreeSet::new();
     if let Some(pending) = &record.pending {
-        targets.insert(pending.ranking[0].participant_id);
+        targets.insert(pending.target());
     }
     for choice in &record.forces {
         if choice.force == ForceKind::CityPd {
@@ -636,7 +736,7 @@ fn validate_forces(record: &CityPdDetentionRecord) -> Result<(), DetentionRecord
             (Some(watch), None) => validate_watch(choice.force, watch)?,
             (None, Some(pending)) => {
                 validate_pending(choice.force, None, pending)?;
-                if !targets.insert(pending.ranking[0].participant_id) {
+                if !targets.insert(pending.target()) {
                     return Err(E::Pending);
                 }
             }
@@ -691,11 +791,11 @@ pub fn validate_city_pd_detention_record(
     {
         return Err(E::File);
     }
-    if record.records.len() > CITY_PD_MAX_ROWS
-        || record
-            .records
-            .iter()
-            .any(|row| row.record == [0; 32] || row.organization_id == 0)
+    names_by_record(&record.records)?;
+    if record
+        .records
+        .iter()
+        .any(|row| row.record == [0; 32] || row.organization_id == 0)
         || record
             .records
             .windows(2)
@@ -743,8 +843,14 @@ fn canonical(record: &CityPdDetentionRecord) -> Result<Vec<u8>, DetentionRecordE
     let mut bytes = Vec::from(CITY_PD_DETENTION_RECORD_DOMAIN_BYTES);
     bytes.push(0);
     serde_json::to_writer(&mut bytes, record).map_err(|_| DetentionRecordError::Codec)?;
-    if bytes.len() > MAX_BYTES {
-        return Err(DetentionRecordError::SizeLimit);
+    if bytes.len() > BASE_BYTES {
+        // Charge only the names to history. The empty array's two brackets
+        // already belong to the base record.
+        let history =
+            serde_json::to_vec(&record.records).map_err(|_| DetentionRecordError::Codec)?;
+        if bytes.len() > MAX_BYTES || bytes.len() + 2 > BASE_BYTES + history.len() {
+            return Err(DetentionRecordError::SizeLimit);
+        }
     }
     Ok(bytes)
 }
@@ -768,9 +874,9 @@ pub fn decode_city_pd_detention_record(
         .ok_or(DetentionRecordError::Codec)?;
     let record: CityPdDetentionRecord =
         serde_json::from_slice(payload).map_err(|_| DetentionRecordError::Codec)?;
+    validate_city_pd_detention_record(&record)?;
     if canonical(&record)? != bytes {
         return Err(DetentionRecordError::NonCanonical);
     }
-    validate_city_pd_detention_record(&record)?;
     Ok(record)
 }

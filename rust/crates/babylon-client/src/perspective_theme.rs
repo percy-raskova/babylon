@@ -3,8 +3,8 @@
 //! A game shows the palette of its view: the observer palette in the full view and the play
 //! palette in the known-only view. Every screen outside a game keeps the play palette.
 
-use babylon_interface::theme::Theme;
-use bevy::prelude::ResMut;
+use babylon_interface::theme::{ColorToken, Theme};
+use bevy::prelude::{ClearColor, ResMut};
 
 use crate::navigation::{Navigation, Perspective, Screen};
 
@@ -18,20 +18,30 @@ pub(crate) const fn palette(screen: Screen, view: Perspective) -> Theme {
     }
 }
 
-/// Writes the palette of the screen and the view. It runs before `InterfaceSystems::Follow`,
+/// Writes the palette of the screen and the view, and the ground that shows wherever a screen draws nothing. It runs before `InterfaceSystems::Follow`,
 /// so the interface is painted in the palette in the frame it changes.
-pub(crate) fn follow_view(position: Navigation, mut theme: ResMut<Theme>) {
+pub(crate) fn follow_view(
+    position: Navigation,
+    mut theme: ResMut<Theme>,
+    ground: Option<ResMut<ClearColor>>,
+) {
     let next = palette(position.screen(), position.perspective());
     if *theme != next {
         *theme = next;
+    }
+    if let Some(mut ground) = ground {
+        let field = next.color(ColorToken::Field);
+        if ground.0 != field {
+            ground.0 = field;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use babylon_interface::kit::DialogRoot;
-    use babylon_interface::theme::{Theme, ThemedBackground};
-    use bevy::prelude::{App, BackgroundColor, Children, Entity, With};
+    use babylon_interface::theme::{ColorToken, Theme, ThemedBackground};
+    use bevy::prelude::{App, BackgroundColor, Children, ClearColor, Entity, With};
     use bevy::window::{PrimaryWindow, Window};
 
     use super::palette;
@@ -78,8 +88,9 @@ mod tests {
     }
 
     #[test]
-    fn the_palette_follows_the_state_with_no_session() {
+    fn the_palette_and_the_ground_follow_the_state_with_no_session() {
         let mut app = support::kit_app();
+        app.init_resource::<ClearColor>();
         navigation_support::put_at(&mut app, NavigationSnapshot::in_game());
         for (view, expected) in [
             (Perspective::PlayerKnowledge, Theme::play()),
@@ -88,6 +99,8 @@ mod tests {
             navigation_support::view(&mut app, view);
             app.update();
             assert_eq!(*app.world().resource::<Theme>(), expected);
+            let ground = app.world().resource::<ClearColor>().0;
+            assert_eq!(ground, expected.color(ColorToken::Field));
         }
     }
 

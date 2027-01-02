@@ -19,13 +19,13 @@ pub use error::{OrderKind, OrderedCloseError, PeriodOrderError};
 pub(crate) use harvest::share_harvests;
 pub use model::{
     AboveRollsCause, AboveRollsOrder, CommonHarvestOrder, FloorOrder, FundPaymentOrder,
-    OrganizationPaymentOrder, PeriodOrders, RateOrder, ShareDuesOrder, StaffingOrder,
-    StaffingOrderKind, WageShareOrder, WithheldHoursOrder, WithheldOrder,
+    OffTheJobOrder, OrganizationPaymentOrder, PeriodOrders, RateOrder, ShareDuesOrder,
+    StaffingOrder, StaffingOrderKind, WageShareOrder, WithheldHoursOrder, WithheldOrder,
 };
 pub(crate) use receipts::withheld_by_site;
 pub use receipts::{
-    common_harvests_of, AboveRollsReceipt, CommonHarvestReceipt, FloorHeld, FloorReceipt,
-    FundPaymentReceipt, OrderReceipt, OrganizationPaymentReceipt, RateReceipt,
-    StaffingOrderReceipt, WageShareReceipt, WithheldReceipt,
+    common_harvests_of, off_the_job_of, AboveRollsReceipt, CommonHarvestReceipt, FloorHeld,
+    FloorReceipt, FundPaymentReceipt, OffTheJobReceipt, OrderReceipt, OrganizationPaymentReceipt,
+    RateReceipt, StaffingOrderReceipt, WageShareReceipt, WithheldReceipt,
 };
 pub(crate) use validate::validate;

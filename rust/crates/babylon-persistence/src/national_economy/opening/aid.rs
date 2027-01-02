@@ -455,6 +455,7 @@ mod tests {
                 ),
                 policy: &policy,
                 pay: None,
+                commuting: None,
                 source_hash: content_digest::sha256_of(bytes),
             },
         )

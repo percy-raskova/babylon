@@ -61,7 +61,23 @@ fn render(request: &CardRequest) -> CardOutcome {
             Ok(read) => read,
             Err(error) => return CardOutcome::Refused(error.to_string()),
         };
-    if !read_identity_matches(&read, &scope, request) {
+    checked(&read, &scope, request)
+}
+
+/// The article has already read this dossier. Its card must cite the very same revision.
+pub(crate) fn from_page(request: &CardRequest, read: &ArchiveDossierRead) -> CardOutcome {
+    match committed_scope(request) {
+        Ok(scope) => checked(read, &scope, request),
+        Err(error) => CardOutcome::Refused(error),
+    }
+}
+
+fn checked(
+    read: &ArchiveDossierRead,
+    scope: &ArchiveReadScope,
+    request: &CardRequest,
+) -> CardOutcome {
+    if !read_identity_matches(read, scope, request) {
         return CardOutcome::Refused(READ_CHANGED.to_owned());
     }
     compose(&read.state)

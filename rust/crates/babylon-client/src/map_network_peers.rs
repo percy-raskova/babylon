@@ -233,13 +233,13 @@ pub(super) fn place_peers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::SelectedCounty;
+    use crate::class_graph::read;
     use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer::ObserverSession;
     use crate::observer_map3d::relationships::network::{ExternalPeer, NodeKey};
     use crate::observer_map3d::relationships::tests as relationships_fixture;
     use crate::observer_map3d::scene::projection_fixture;
-    use crate::production::ProductionNavigation;
+    use crate::selection::Selection;
     use bevy::picking::backend::HitData;
     use bevy::picking::pointer::{Location, PointerId};
     use std::time::Duration;
@@ -272,8 +272,7 @@ mod tests {
         app.insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
-            .init_resource::<ProductionNavigation>()
-            .insert_resource(SelectedCounty(Some(1)))
+            .insert_resource(Selection::of_county(Some(read::wayne())))
             .init_resource::<ObserverUiState>()
             .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 1000.0, 800.0))))
             .insert_resource(UiScale(1.0))

@@ -380,7 +380,7 @@ mod tests {
             (timebase, 27, EconomicCatalogError::CompilerVersion),
             (duration_padding, 1, EconomicCatalogError::WireTag),
             (geography, 4, EconomicCatalogError::WireTag),
-            (source_kind, 38, EconomicCatalogError::WireTag),
+            (source_kind, 39, EconomicCatalogError::WireTag),
             (source_kind + 1, 0, EconomicCatalogError::Digest),
         ] {
             let mut altered = raw.clone();

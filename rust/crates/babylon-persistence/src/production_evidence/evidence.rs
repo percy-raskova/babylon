@@ -22,9 +22,9 @@ use std::io;
 use std::io::{BufWriter, Write};
 use std::time::Instant;
 
-pub(crate) const DOMAIN: &[u8] = b"babylon.production-observation-evidence.v17\0";
+pub(crate) const DOMAIN: &[u8] = b"babylon.production-observation-evidence.v18\0";
 
-pub(crate) const VERSION: u32 = 17;
+pub(crate) const VERSION: u32 = 18;
 
 pub(crate) const MAX_ROWS: usize = 65_536;
 
@@ -887,6 +887,9 @@ pub(crate) fn validate_account_rows(rows: &ProductionSnapshot) -> Result<()> {
         }
     }
     for account in &rows.merchant_handling_accounts {
+        for good in &account.coefficients {
+            unique("merchant_supplier_site_ids", &good.supplier_site_ids)?;
+        }
         unique(
             "merchant_coefficient_good_unit",
             account
@@ -1153,6 +1156,7 @@ pub(crate) fn canonicalize_production(rows: &mut ProductionSnapshot) {
     for cause in &mut rows.workplace_causes {
         cause.hiring_cuts.sort_unstable();
         cause.inputs_short.sort_unstable();
+        cause.went_without.sort_unstable();
         cause.plans_fell.sort_unstable();
         cause.services_fell.sort_unstable();
     }
@@ -1179,6 +1183,9 @@ pub(crate) fn canonicalize_production(rows: &mut ProductionSnapshot) {
     }
     rows.freight_capacity_accounts.sort_unstable();
     for account in &mut rows.merchant_handling_accounts {
+        for good in &mut account.coefficients {
+            good.supplier_site_ids.sort_unstable();
+        }
         account.coefficients.sort_unstable();
         if let Some(completed) = &mut account.completed {
             completed.orders.sort_unstable();

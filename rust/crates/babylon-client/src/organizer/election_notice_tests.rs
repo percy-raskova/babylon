@@ -5,10 +5,11 @@ use super::super::super::OrganizerAction;
 use super::campaign_tests::{self, LIVE};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::organizer::{election_notice, OrganizerClient, OrganizerInspector};
-use babylon_persistence::national_economy::government::CountyGovernmentPage;
+use crate::organizer::{election_notice, election_page, OrganizerClient, OrganizerInspector};
+use babylon_persistence::national_economy::government::{CountyGovernmentPage, GeneralPage, Known};
 use babylon_persistence::runtime_session::RuntimeSessionRequest;
-use babylon_practice_contract::OrganizerElectionBook;
+use babylon_practice_contract::{Nominee, OrganizerElectionBook, PartyLine};
+use bevy::prelude::App;
 
 fn news_page() -> CountyGovernmentPage {
     campaign_tests::page(
@@ -16,6 +17,16 @@ fn news_page() -> CountyGovernmentPage {
         OrganizerElectionBook::default(),
         &campaign_tests::known(),
     )
+}
+
+/// Every word of the page's head.
+fn head(app: &App) -> String {
+    election_page::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("a count is news")
+    .words()
 }
 
 #[test]
@@ -44,13 +55,18 @@ fn a_status_whose_count_is_news_pauses_play_and_says_so() {
     let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
         panic!("status request")
     };
-    snapshot.government = Some(news_page());
+    let page = news_page();
+    snapshot.government = Some(page.clone());
     session.playing = true;
     client
         .status(request_id, snapshot, &mut session)
         .expect("the status installs");
     assert!(!session.playing, "the count's news pauses play");
-    assert_eq!(client.message, election_notice::pause_message(LIVE));
+    assert_eq!(
+        client.message,
+        "Play paused: We lost the primary for seat 1."
+    );
+    assert_eq!(election_notice::pause_message(Some(&page)), client.message);
 }
 
 #[test]
@@ -72,7 +88,14 @@ fn the_notice_opens_once_on_each_seat_s_rows_and_the_nominees() {
         Perspective::PlayerKnowledge,
         GodMode::Off,
     );
-    assert!(body.starts_with(election_notice::QUESTION), "{body}");
+    let head = head(&app);
+    for told in [
+        "We lost the primary for seat 1.",
+        "We lost the larger party's primary for seat 1, 40 votes to 70.",
+    ] {
+        assert!(head.contains(told), "{told:?} is missing: {head}");
+    }
+    assert!(body.starts_with("The count, row by row"), "{body}");
     for line in [
         "Totals · the incumbents on the larger party's line · 70 votes · us on the larger party's line · 40 votes",
         "Won by the incumbents",
@@ -94,4 +117,63 @@ fn the_notice_opens_once_on_each_seat_s_rows_and_the_nominees() {
         OrganizerInspector::Closed,
         "a notice the player closes stays closed"
     );
+}
+
+/// The result comes before the tables that explain it.
+#[test]
+fn the_notice_says_first_whether_we_won_our_seat_and_when_we_take_it() {
+    let mut page = news_page();
+    let mut contest = page
+        .primary
+        .take()
+        .expect("the fixture's primary")
+        .contests
+        .remove(0);
+    contest.primary = None;
+    let ours = page.organization.expect("our organization");
+    let Known::Held(totals) = &mut contest.totals else {
+        panic!("the totals are public")
+    };
+    totals.winner = ours;
+    for slate in &mut totals.slates {
+        slate.votes = if slate.organization == ours { 4_757 } else { 0 };
+    }
+    page.general = Some(GeneralPage {
+        election_year: 2028,
+        counted_period: LIVE - 1,
+        news_period: LIVE,
+        seated_period: LIVE + 1,
+        contests: vec![contest],
+        unopposed: Known::Held(Vec::new()),
+    });
+    let head = head(&campaign_tests::fixture(Some(page)));
+    for told in [
+        "We won seat 1 on the county commission.".to_owned(),
+        "1 Ours 4,757\nto 0".into(),
+        format!("From period {} we hold 1 of the 15 seats.", LIVE + 1),
+    ] {
+        assert!(head.contains(&told), "{told:?} is missing: {head}");
+    }
+}
+
+/// A primary with one slate counts nothing, so the notice itself tells us that we are on the ballot.
+#[test]
+fn the_notice_says_that_nobody_ran_against_us_in_the_primary() {
+    let mut page = news_page();
+    let ours = page.organization.expect("our organization");
+    let primary = page.primary.as_mut().expect("the fixture's primary");
+    primary.contests.clear();
+    primary.nominees = Known::Held(vec![Nominee {
+        seat: 1,
+        line: PartyLine::SmallerParty,
+        organization: ours,
+    }]);
+    let head = head(&campaign_tests::fixture(Some(page)));
+    for told in [
+        "We're on the ballot for 1 seat.",
+        "Nobody ran against us in the smaller party's primary for seat 1.",
+        "We stand for seat 1.",
+    ] {
+        assert!(head.contains(told), "{told:?} is missing: {head}");
+    }
 }

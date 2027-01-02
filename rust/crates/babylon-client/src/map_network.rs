@@ -15,7 +15,10 @@ use crate::observer_theme as theme;
 use crate::observer_ui::NetworkSector;
 use crate::observer_ui::{ObserverUiState, ObserverViewport, RoadLayer};
 use crate::production::ProductionCommand;
-use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
+use crate::trade_family::TradeFamily;
+use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::geography::CountyGeoid;
+use babylon_persistence::production_observation::ProductionSite;
 
 use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
@@ -25,7 +28,7 @@ use std::fmt::Write as _;
 
 #[path = "map_facilities.rs"]
 mod facilities;
-use self::facilities::{Active, LegendFocus, Selection};
+use self::facilities::{Active, Choice, LegendFocus};
 use crate::map_economy_lens::MapLens;
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::visual_assets::{MapSymbol, VisualAssets};
@@ -52,7 +55,8 @@ struct NetworkNode {
     symbols: Vec<MapSymbol>,
     site_id: String,
     county: String,
-    sector: NetworkSector,
+    /// The family of its trade. `None` for the people who buy.
+    family: Option<TradeFamily>,
     position: Vec3,
     caption: String,
 }
@@ -87,38 +91,26 @@ struct NetworkProjection {
     available: bool,
 }
 
-fn site_sector(site: &ProductionSite) -> NetworkSector {
-    if site.roles.contains(&ProductionSiteRole::Production) {
-        return match site.sector_code.as_deref() {
-            Some("11") => NetworkSector::Agriculture,
-            Some("21") => NetworkSector::Mining,
-            Some("31-33" | "31" | "32" | "33") => NetworkSector::Manufacturing,
-            _ => NetworkSector::Production,
-        };
-    }
-    if site.roles.contains(&ProductionSiteRole::Retail) {
-        NetworkSector::Retail
-    } else if site.roles.contains(&ProductionSiteRole::Wholesale) {
-        NetworkSector::Wholesale
-    } else {
-        NetworkSector::Maintenance
-    }
+/// The family of the workplace's trade.
+fn family_of(site: &ProductionSite) -> Option<TradeFamily> {
+    TradeFamily::of_key(&site.function)
+}
+
+/// The name of the workplace's trade.
+fn trade_of(site: &ProductionSite) -> &str {
+    EconomicFunction::from_source_key(&site.function)
+        .map_or(site.function.as_str(), |trade| trade.label())
 }
 
 fn node_caption(site: &ProductionSite, workforce: Option<(u64, u64)>) -> String {
     let mut text = format!(
-        "{}\n{} · {}",
+        "{}\n{}",
         crate::production::site_subject(site),
-        site_sector(site).label(),
-        site.industry_code.as_ref().map_or_else(
-            || babylon_kernel::economic_identity::EconomicFunction::from_source_key(&site.function)
-                .map_or_else(
-                    || site.function.clone(),
-                    |function| function.label().to_owned()
-                ),
-            |code| format!("NAICS {code}")
-        )
+        trade_of(site)
     );
+    if let Some(code) = &site.industry_code {
+        write!(text, " · NAICS {code}").expect("String write");
+    }
     for process in &site.processes {
         write!(text, "\n{} / {}", process.output_good, process.output_unit).expect("String write");
     }
@@ -161,23 +153,37 @@ struct HoveredNode(Option<NodeKey>);
 #[derive(Resource, Default)]
 struct NetworkScope(Option<ObservationContext>);
 
-fn sector_color(sector: NetworkSector) -> Color {
-    match sector {
-        NetworkSector::Agriculture => Color::srgb_u8(151, 190, 128),
-        NetworkSector::Mining => theme::COPPER,
-        NetworkSector::Manufacturing | NetworkSector::Production => theme::BLUE,
-        NetworkSector::Maintenance => Color::srgb_u8(221, 190, 109),
-        NetworkSector::Wholesale => Color::srgb_u8(185, 155, 217),
-        NetworkSector::Retail => theme::YELLOW,
-        NetworkSector::All | NetworkSector::EndBuyers => theme::PAPER,
+/// The color of a node: its trade's family, or paper for the people who buy.
+fn node_color(family: Option<TradeFamily>) -> Color {
+    family.map_or(theme::PAPER, TradeFamily::color)
+}
+
+/// What a line of the network stands for: goods from a seller of one family, or upkeep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum LinkInk {
+    Goods(Option<TradeFamily>),
+    Upkeep,
+}
+
+impl LinkInk {
+    fn color(self) -> Color {
+        match self {
+            Self::Goods(family) => node_color(family),
+            Self::Upkeep => theme::GRAY,
+        }
     }
+}
+
+/// Every family a node can have, and none.
+fn node_families() -> impl Iterator<Item = Option<TradeFamily>> {
+    TradeFamily::ALL.into_iter().map(Some).chain([None])
 }
 
 #[derive(Resource)]
 struct NetworkAssets {
     marker: Handle<Mesh>,
-    materials: BTreeMap<NetworkSector, Handle<StandardMaterial>>,
-    links: BTreeMap<NetworkSector, Handle<StandardMaterial>>,
+    nodes: BTreeMap<Option<TradeFamily>, Handle<StandardMaterial>>,
+    links: BTreeMap<LinkInk, Handle<StandardMaterial>>,
     selected: Handle<StandardMaterial>,
 }
 
@@ -193,16 +199,16 @@ fn setup_network(
     };
     commands.insert_resource(NetworkAssets {
         marker: meshes.add(Cuboid::new(1.0, 1.0, 1.0)),
-        materials: NetworkSector::GROUPS
-            .into_iter()
-            .map(|sector| (sector, materials.add(material(sector_color(sector)))))
+        nodes: node_families()
+            .map(|family| (family, materials.add(material(node_color(family)))))
             .collect(),
-        links: NetworkSector::GROUPS
-            .into_iter()
-            .map(|sector| {
+        links: node_families()
+            .map(LinkInk::Goods)
+            .chain([LinkInk::Upkeep])
+            .map(|ink| {
                 (
-                    sector,
-                    materials.add(material(sector_color(sector).mix(&theme::INK, 0.4))),
+                    ink,
+                    materials.add(material(ink.color().mix(&theme::INK, 0.4))),
                 )
             })
             .collect(),
@@ -292,7 +298,7 @@ fn rebuild_network(
         &observation.frame,
         &observation.session,
         &observation.anchors,
-        observation.selected.0,
+        observation.selected.county(),
         observation.ui.network_sector,
         good,
     );
@@ -331,7 +337,7 @@ fn rebuild_network(
         &art.assets,
         &mut art.meshes,
         &projection,
-        observation.navigation.selected_site.as_deref(),
+        observation.selected.site(),
     );
     peers::spawn_peers(&mut commands, &projection, &context);
     spawn_network_nodes(
@@ -339,7 +345,7 @@ fn rebuild_network(
         &art.assets,
         projection,
         &context,
-        observation.navigation.selected_site.as_deref(),
+        observation.selected.site(),
     );
 }
 
@@ -350,7 +356,7 @@ fn spawn_network_connections(
     projection: &NetworkProjection,
     selected_site: Option<&str>,
 ) {
-    let mut connections = BTreeMap::<(NodeKey, NodeKey), NetworkSector>::new();
+    let mut connections = BTreeMap::<(NodeKey, NodeKey), LinkInk>::new();
     for link in &projection.links {
         if !projection.nodes.contains_key(&link.from) || !projection.nodes.contains_key(&link.to) {
             continue;
@@ -358,14 +364,14 @@ fn spawn_network_connections(
         connections.insert(
             (link.from.clone(), link.to.clone()),
             if link.kind == NetworkLinkKind::Maintenance {
-                NetworkSector::Maintenance
+                LinkInk::Upkeep
             } else {
-                projection.nodes[&link.from].sector
+                LinkInk::Goods(projection.nodes[&link.from].family)
             },
         );
     }
-    let mut batches = BTreeMap::<(NetworkSector, bool), RoadSegments>::new();
-    for (index, ((from_key, to_key), sector)) in connections.into_iter().enumerate() {
+    let mut batches = BTreeMap::<(LinkInk, bool), RoadSegments>::new();
+    for (index, ((from_key, to_key), ink)) in connections.into_iter().enumerate() {
         let from = projection.nodes[&from_key].position;
         let to = projection.nodes[&to_key].position;
         // Co-located groups retain their disclosed relationship in the reader.
@@ -375,13 +381,9 @@ fn spawn_network_connections(
         let focused = [&from_key, &to_key]
             .into_iter()
             .any(|key| matches!(key, NodeKey::Site(id) if selected_site == Some(id.as_str())));
-        let lift = if sector == NetworkSector::Maintenance {
-            12.0
-        } else {
-            4.0
-        };
+        let lift = if ink == LinkInk::Upkeep { 12.0 } else { 4.0 };
         let points = [from, from.lerp(to, 0.5) + Vec3::Y * lift, to];
-        let batch = batches.entry((sector, focused)).or_default();
+        let batch = batches.entry((ink, focused)).or_default();
         for (part, pair) in points.windows(2).enumerate() {
             // These integer keys only identify display segments, never infrastructure.
             let id = i64::try_from(index).expect("bounded disclosed network");
@@ -410,14 +412,14 @@ fn spawn_network_connections(
             );
         }
     }
-    for ((sector, focused), segments) in batches {
+    for ((ink, focused), segments) in batches {
         if let Some(mesh) = super::road_mesh(&segments, if focused { 1.6 } else { 0.7 }) {
             commands.spawn((
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(if focused {
                     assets.selected.clone()
                 } else {
-                    assets.links[&sector].clone()
+                    assets.links[&ink].clone()
                 }),
                 Transform::default(),
                 RenderLayers::layer(MAP_LAYER),
@@ -448,7 +450,7 @@ fn spawn_network_nodes(
                 MeshMaterial3d(if focused {
                     assets.selected.clone()
                 } else {
-                    assets.materials[&node.sector].clone()
+                    assets.nodes[&node.family].clone()
                 }),
                 Transform::from_translation(node.position).with_scale(Vec3::splat(scale)),
                 RenderLayers::layer(MAP_LAYER),
@@ -467,7 +469,7 @@ fn spawn_network_nodes(
                 node.caption,
                 Some(node.position),
                 1,
-                sector_color(node.sector),
+                node_color(node.family),
             ))
             .remove::<(RelationshipEntity, RelationshipLabel)>()
             .insert((
@@ -561,9 +563,7 @@ fn place_network_labels(mut placement: NetworkLabelPlacement) {
     );
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
         let focused = match &label.key {
-            NodeKey::Site(id) => {
-                placement.observation.navigation.selected_site.as_ref() == Some(id)
-            }
+            NodeKey::Site(id) => placement.observation.selected.is_site(id),
             NodeKey::EndBuyers(_) => false,
         };
         let show = active
@@ -604,13 +604,15 @@ fn place_network_labels(mut placement: NetworkLabelPlacement) {
 }
 
 /// Enter a selected county's disclosed network once. Period refreshes and row activation preserve manual pan and zoom.
+/// With a state open the camera stays on that state, whose counties are there to press: the network reaches over the
+/// whole country, further than the camera goes there.
 fn frame_network(
     observation: RelationshipObservation,
     viewport: Res<ObserverViewport>,
     mut orbit: ResMut<MapOrbit>,
-    markers: Query<&GeographicSymbol, With<Selection>>,
+    markers: Query<&GeographicSymbol, With<Choice>>,
     remaining: Query<&EconomyNode>,
-    mut framed: Local<Option<(CampaignId, usize)>>,
+    mut framed: Local<Option<(CampaignId, CountyGeoid)>>,
 ) {
     if observation.position.workspace() != Some(Workspace::Map)
         || observation.ui.lens == MapLens::Money
@@ -619,10 +621,13 @@ fn frame_network(
         *framed = None;
         return;
     }
-    let Some(county) = observation.selected.0 else {
+    let Some(county) = observation.selected.county() else {
         return;
     };
     let key = (observation.session.campaign, county);
+    if observation.position.open_state().is_some() {
+        *framed = Some(key);
+    }
     if *framed == Some(key)
         || !usable(
             &observation.ui,
@@ -700,13 +705,19 @@ fn place_legend(
 mod tests {
     use super::super::tests;
     use super::*;
+    use crate::class_graph::read;
+    use crate::map::UsState;
     use crate::map_economy_lens::MaterialGoodKey;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::{support, MapLevel, NavigationSet, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
     use crate::observer_map3d::scene::projection_fixture;
-    use crate::observer_ui::ObserverFrame;
+    use crate::observer_ui::{ObserverFeedback, ObserverFrame};
+    use crate::production::{self, ProductionNavigation};
+    use crate::selection;
+    use crate::selection::Selection;
     use babylon_persistence::observer_reader::ObserverVisibility;
+    use babylon_persistence::production_observation::ProductionSiteRole;
 
     /// Runs the economy network at `position`: its legend, whether the camera framed it, and how
     /// many node labels show.
@@ -764,6 +775,13 @@ mod tests {
         assert_eq!(legend, Visibility::Visible, "the live legend");
         assert!(framed, "the live world frames the network");
         assert_eq!(shown, 1, "the hovered node shows its label");
+        let michigan = UsState::of_county("26163").expect("a state");
+        let in_a_state = NavigationSnapshot::in_game().with_map_level(MapLevel::State(michigan));
+        assert_eq!(
+            economy_network_at(in_a_state),
+            (Visibility::Visible, false, 1),
+            "an open state keeps the camera, and the network is drawn over it"
+        );
         for position in projection_fixture::covered_positions() {
             assert_eq!(
                 economy_network_at(position),
@@ -798,6 +816,95 @@ mod tests {
         );
     }
 
+    /// The map, with Production's commands running beside it.
+    fn map_beside_production() -> App {
+        let mut app = super::super::tests::road_layer_app();
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
+        app.world_mut().resource_mut::<Selection>().let_go();
+        app.init_resource::<Time>()
+            .init_resource::<ProductionNavigation>()
+            .init_resource::<ObserverFeedback>()
+            .add_message::<ProductionCommand>()
+            .add_systems(
+                Update,
+                production::navigation::navigate.before(NavigationSet::AfterInstall),
+            );
+        app
+    }
+
+    fn command(app: &mut App, command: ProductionCommand) {
+        app.world_mut().write_message(command);
+        for _ in 0..3 {
+            app.update();
+        }
+    }
+
+    /// The meshes the network draws: those marked as picked, and the others.
+    fn marked(app: &mut App) -> (usize, usize) {
+        let picked = app.world().resource::<NetworkAssets>().selected.id();
+        let world = app.world_mut();
+        let (marked, plain): (Vec<_>, Vec<_>) = world
+            .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<EconomyEntity>>()
+            .iter(world)
+            .partition(|material| material.0.id() == picked);
+        (marked.len(), plain.len())
+    }
+
+    #[test]
+    fn a_workplace_picked_in_production_is_the_one_marked_on_the_map() {
+        let mut app = map_beside_production();
+        let context = app.world().resource::<ObserverSession>().context();
+        command(&mut app, ProductionCommand::Map);
+        assert_eq!(marked(&mut app).0, 0, "nothing is picked yet");
+        command(
+            &mut app,
+            ProductionCommand::Select {
+                site_id: "b".into(),
+                context,
+            },
+        );
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Production)
+        );
+        command(&mut app, ProductionCommand::Map);
+        assert_eq!(
+            app.world().resource::<Selection>().county(),
+            Some(selection::support::macomb()),
+            "the player stands where the workplace is"
+        );
+        assert!(marked(&mut app).0 > 0, "the workplace's links are marked");
+    }
+
+    #[test]
+    fn standing_in_another_county_lets_go_of_the_workplace_on_every_screen() {
+        let mut app = map_beside_production();
+        let context = app.world().resource::<ObserverSession>().context();
+        command(
+            &mut app,
+            ProductionCommand::Focus {
+                site_id: "b".into(),
+                context,
+            },
+        );
+        assert!(marked(&mut app).0 > 0);
+        app.world_mut()
+            .resource_mut::<Selection>()
+            .stand_in(Some(read::wayne()));
+        for _ in 0..3 {
+            app.update();
+        }
+        let (picked, others) = marked(&mut app);
+        assert_eq!(picked, 0, "the map marks nothing");
+        assert!(others > 0, "the network is still drawn");
+        command(&mut app, ProductionCommand::Open);
+        assert_eq!(app.world().resource::<Selection>().site(), None);
+        assert!(
+            app.world().resource::<ProductionNavigation>().county_open,
+            "Production opens the county, not the workplace left behind"
+        );
+    }
+
     fn retail_fixture() -> (ObserverSession, ObserverFrame, CountyAnchors) {
         let (session, mut frame, anchors) = tests::fixture();
         let snapshot = frame
@@ -808,7 +915,7 @@ mod tests {
             .as_mut()
             .expect("the fixture set the optional field before this borrow");
         snapshot.sites[1].roles = vec![ProductionSiteRole::Retail];
-        snapshot.sites[1].sector_code = Some("44-45".into());
+        snapshot.sites[1].function = "distribution_transport".into();
         let mut isolated = snapshot.sites[1].clone();
         isolated.id = "local-isolated".into();
         for process in &mut isolated.processes {
@@ -856,7 +963,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(selection::support::macomb()),
             NetworkSector::All,
             None,
         );
@@ -881,8 +988,8 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
-            NetworkSector::Retail,
+            Some(selection::support::macomb()),
+            NetworkSector::Family(TradeFamily::Services),
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
                 unit_id: "kg".into(),
@@ -892,7 +999,7 @@ mod tests {
         assert_eq!(
             only.nodes.len(),
             3,
-            "retail keeps its source and its end buyers"
+            "shops keep their source and their end buyers"
         );
         assert!(only
             .links
@@ -911,7 +1018,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(2),
+            Some(selection::support::macomb()),
             NetworkSector::All,
             None,
         );
@@ -944,7 +1051,7 @@ mod tests {
                     &frame,
                     &session,
                     &anchors,
-                    Some(2),
+                    Some(selection::support::macomb()),
                     NetworkSector::All,
                     None
                 )
@@ -973,7 +1080,7 @@ mod tests {
                 &frame,
                 &session,
                 &anchors,
-                Some(2),
+                Some(selection::support::macomb()),
                 NetworkSector::All,
                 None,
             );
@@ -1010,24 +1117,21 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(read::wayne()),
             NetworkSector::All,
             None,
-        );
-        assert_eq!(
-            full.nodes[&NodeKey::Site(provider.clone())].sector.label(),
-            "Maintenance"
         );
         assert!(full
             .links
             .iter()
-            .any(|link| link.from == NodeKey::Site(provider.clone())
+            .any(|link| link.kind == NetworkLinkKind::Maintenance
+                && link.from == NodeKey::Site(provider.clone())
                 && link.to == NodeKey::Site(consumer.clone())));
         let goods_only = projection::project_network(
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(read::wayne()),
             NetworkSector::All,
             Some(&MaterialGoodKey {
                 good_id: "steel".into(),
@@ -1044,7 +1148,7 @@ mod tests {
             &frame,
             &session,
             &anchors,
-            Some(1),
+            Some(read::wayne()),
             NetworkSector::All,
             None,
         );

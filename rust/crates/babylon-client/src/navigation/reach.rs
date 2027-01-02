@@ -80,6 +80,7 @@ impl Reach {
                     | Place::Production(_)
                     | Place::Classes(_)
                     | Place::Circulation(_)
+                    | Place::Market(_)
                     | Place::Organizer(OrganizerInspector::History),
                 ),
                 OrganizerInspector::Closed,
@@ -98,6 +99,7 @@ impl Reach {
                     | (Workspace::Organizer, Workspace::Organizer)
                     | (Workspace::Classes, Workspace::Classes)
                     | (Workspace::Circulation, Workspace::Circulation)
+                    | (Workspace::Market, Workspace::Market)
             ) {
                 self.place = Some(Place::entering(workspace));
             }

@@ -258,6 +258,7 @@ fn idle_view<'a>(
             equipment_wear: &[],
             maintenance: None,
             production: &[],
+            adjustments: &[],
             dispatches: &[],
             losses: &[],
             arrivals: &[],

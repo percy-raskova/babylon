@@ -6,6 +6,8 @@ mod layout;
 
 mod lookup;
 
+mod market;
+
 mod offers;
 
 mod schema;

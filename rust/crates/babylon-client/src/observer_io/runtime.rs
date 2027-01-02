@@ -31,8 +31,9 @@ use crate::observer_controls::ControlAvailability;
 use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
-use crate::atlas::CountyAtlas;
-use crate::map::{SelectedCounty, UsState};
+use crate::class_graph::read;
+use crate::game_dice::{self, NextDice};
+use crate::map::UsState;
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
@@ -41,6 +42,7 @@ use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
 use crate::organizer::qualification_input::{HandlerReceipt, PlayInterlock};
 use crate::organizer::{OrganizerClient, StatusDisposition};
+use crate::selection::Selection;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -48,7 +50,7 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomyError;
 use babylon_persistence::observer_reader::{
-    FrameEvidence, ObserverMaterialCursor, SavedReadings, SavedView, SavedViews,
+    FrameEvidence, ObserverMaterialCursor, SavedReadings, SavedViews,
 };
 use babylon_persistence::runtime_session::OrganizerCommitment;
 use babylon_persistence::runtime_session::OrganizerSnapshot;
@@ -418,10 +420,7 @@ pub(crate) fn start_pipe(mut commands: Commands, mut state: ResMut<ObserverSessi
                     .read_until(b'\n', &mut line);
                 match result {
                     Ok(0) => {
-                        let _ = response_tx.send(Err(
-                            "Runtime disconnected; reopen to reconcile the committed campaign."
-                                .into(),
-                        ));
+                        let _ = response_tx.send(Err(ENGINE_STOPPED.into()));
                         break;
                     }
                     Ok(size) if size <= RUNTIME_SESSION_MAX_LINE_BYTES && line.ends_with(b"\n") => {
@@ -522,14 +521,15 @@ pub(crate) fn send_keep_playing(pipe: &RuntimePipe, state: &mut ObserverSession)
     }
 }
 
+/// What the player reads when the runtime is gone. Its launcher starts it, so this window can't start it again.
+pub(crate) const ENGINE_STOPPED: &str = "The game's engine stopped. Every period up to the last one is saved: quit Babylon, start it again and choose Continue.";
+
 pub(crate) fn next_response(
     receiver: &Receiver<Result<RuntimeSessionResponse, String>>,
 ) -> Result<Option<RuntimeSessionResponse>, String> {
     match receiver.try_recv() {
         Ok(response) => response.map(Some),
-        Err(TryRecvError::Disconnected) => {
-            Err("Runtime disconnected; reopen to reconcile committed progress.".into())
-        }
+        Err(TryRecvError::Disconnected) => Err(ENGINE_STOPPED.into()),
         Err(TryRecvError::Empty) => Ok(None),
     }
 }
@@ -538,8 +538,7 @@ pub(crate) fn next_response(
 pub(crate) struct CampaignReset<'w> {
     preference: Option<Res<'w, ContinuationPreference>>,
     organizer: Option<ResMut<'w, OrganizerClient>>,
-    atlas: Option<Res<'w, CountyAtlas>>,
-    selected: Option<ResMut<'w, SelectedCounty>>,
+    selected: Option<ResMut<'w, Selection>>,
     frame: Option<ResMut<'w, ObserverFrame>>,
     pending: Option<ResMut<'w, PendingObservation>>,
     campaign: Option<ResMut<'w, DossierCampaignId>>,
@@ -770,6 +769,7 @@ pub(crate) struct CampaignAdmission {
     organizer: bool,
     duration: CampaignDuration,
     continued: bool,
+    seed: i64,
 }
 
 pub(crate) fn admit_campaign(
@@ -785,6 +785,7 @@ pub(crate) fn admit_campaign(
         organizer,
         duration,
         continued,
+        seed,
     } = admission;
     if !duration.horizon(continued).contains(tail.resolve_tick)
         || (continued && duration.final_period().is_none())
@@ -793,13 +794,14 @@ pub(crate) fn admit_campaign(
     }
     state.admitted(request_id, foundation_digest, tail)?;
     state.duration = Some(duration);
+    state.seed = Some(seed);
     state.continuation = Continuation::recorded(continued);
     state.organizer_enabled = organizer;
     state.set_organizer_control_pending(organizer);
     if organizer {
         state.set_perspective(Perspective::PlayerKnowledge);
-        if let (Some(atlas), Some(selected)) = (&reset.atlas, &mut reset.selected) {
-            selected.0 = atlas.index_of_fips("26163");
+        if let Some(selected) = &mut reset.selected {
+            selected.stand_in(Some(read::wayne()));
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
         reset.show(Place::ORGANIZER);
@@ -922,6 +924,7 @@ pub(crate) fn apply_response(
             duration,
             continued,
             organizer,
+            seed,
             ..
         } => {
             let admission = CampaignAdmission {
@@ -931,6 +934,7 @@ pub(crate) fn apply_response(
                 organizer,
                 duration,
                 continued,
+                seed,
             };
             admit_campaign(state, refresh, reset, admission)?;
         }
@@ -963,9 +967,7 @@ pub(crate) fn apply_response(
             request_id,
             commitment,
             ..
-        } => {
-            reset.organizer_accepted(state, request_id, commitment)?;
-        }
+        } => reset.organizer_accepted(state, request_id, commitment)?,
         RuntimeSessionResponse::OrganizerWithdrawn {
             request_id,
             commitment,
@@ -1055,15 +1057,14 @@ pub(crate) struct CommandContext<'w> {
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
     navigate: MessageWriter<'w, Navigate>,
-    atlas: Option<Res<'w, CountyAtlas>>,
-    selected: Option<Res<'w, SelectedCounty>>,
+    selected: Option<Res<'w, Selection>>,
+    dice: Option<ResMut<'w, NextDice>>,
 }
 
 impl CommandContext<'_> {
     /// The state of the selected county.
     fn selected_state(&self) -> Option<UsState> {
-        let county = self.selected.as_ref()?.0?;
-        UsState::of_county(self.atlas.as_ref()?.county(county)?.fips)
+        UsState::of_county(self.selected.as_ref()?.county()?.as_str())
     }
 }
 
@@ -1283,6 +1284,7 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         time,
         position,
         navigate,
+        dice,
         ..
     } = context;
     if pipe.is_none() {
@@ -1305,11 +1307,19 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         RuntimeSessionTarget::New {
             campaign_id: Uuid::new_v4().to_string(),
             preset,
+            seed: game_dice::for_new_game(preset, dice.as_deref()),
         }
     };
+    let founds = matches!(target, RuntimeSessionTarget::New { seed: Some(_), .. });
     if let Err(error) = state.queue_campaign(target) {
         state.fail(error);
-    } else if position.screen() == Screen::Title {
+        return;
+    }
+    // A typed number is for one game. The one after it picks its own again.
+    if let Some(dice) = dice.as_mut().filter(|_| founds) {
+        dice.clear();
+    }
+    if position.screen() == Screen::Title {
         // `Launch` is a state of the title alone. A reopen queued in a game, which only the
         // control protocol can make, sends no intent.
         navigate.write(Navigate::BeginLaunch);
@@ -1458,10 +1468,9 @@ pub(crate) fn apply_presentation_command(
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
-            let good = if let MapLens::Material { good, .. } = &ui.lens {
-                good.clone()
-            } else {
-                None
+            let good = match &ui.lens {
+                MapLens::Material { good, .. } => good.clone(),
+                _ => None,
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens
@@ -1518,9 +1527,12 @@ pub(crate) fn apply_presentation_command(
             navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
-        // The Classes plugin reads the same messages and opens its workspace; the shell's
+        // The plugin of each workspace reads the same messages and opens it; the shell's
         // own state does not change.
-        ObserverCommand::Classes | ObserverCommand::Circulation | ObserverCommand::CountyWeb => {}
+        ObserverCommand::Classes
+        | ObserverCommand::Circulation
+        | ObserverCommand::Market
+        | ObserverCommand::CountyWeb => {}
         _ => unreachable!("transport commands are applied before presentation dispatch"),
     }
 }
@@ -1535,7 +1547,7 @@ fn views_for(requested: &ObservationContext, qualified: bool) -> Option<SavedVie
 
 /// Whether the running game saves the full view of a period soon. It saves one for each period it closes, so a game that
 /// has just begun has none to wait for.
-const fn view_is_coming(period: u64, durable: u64) -> bool {
+pub(crate) const fn view_is_coming(period: u64, durable: u64) -> bool {
     period > 0 && period == durable
 }
 
@@ -1565,49 +1577,64 @@ impl Outlook {
     }
 }
 
-/// What came of waiting for a saved full view.
-enum AwaitedView {
-    Saved(Box<SavedView>),
+/// What came of waiting for something that is saved with a full view.
+enum Awaited<T> {
+    Saved(Box<T>),
     /// None is on its way, so the save has to be read.
     NotComing,
     /// One was on its way, and whoever was making it has stopped.
     Lost,
 }
 
-/// The saved full view of the period. The newest period's is on its way while the game that is running saves one for
-/// each period it closes, and waiting for it spares this process the books of the whole country.
-async fn saved_view(
-    reader: &ObserverEconomyReader,
+/// What `read` finds saved of a period of `campaign`. The newest period's is on its way while the game that is running
+/// saves one for each period it closes, and waiting for it spares this process the books of the whole country.
+async fn awaited<T>(
     views: &SavedViews,
-    requested: &ObservationContext,
+    campaign: CampaignId,
     coming: bool,
-) -> AwaitedView {
+    read: impl Fn() -> Result<Option<T>, ObserverEconomyError>,
+) -> Awaited<T> {
     let started = Instant::now();
     let mut asked = None;
     let mut last_kept = started;
     let mut was_kept = false;
     loop {
         // Asked first: a view saved just before its keeper stopped still counts.
-        if views.is_kept() || views.is_made(requested.campaign) {
+        if views.is_kept() || views.is_made(campaign) {
             last_kept = Instant::now();
             was_kept = true;
         }
         let outlook = Outlook::of(coming, was_kept, last_kept.elapsed(), started.elapsed());
-        match reader.saved_view(views, requested.campaign, requested.tick) {
-            Ok(Some(view)) => return AwaitedView::Saved(Box::new(view)),
+        match read() {
+            Ok(Some(saved)) => return Awaited::Saved(Box::new(saved)),
             Ok(None) => match outlook {
-                Outlook::Coming => asked = asked.or_else(|| views.want(requested.campaign)),
-                Outlook::Lost => return AwaitedView::Lost,
-                Outlook::NotComing => return AwaitedView::NotComing,
+                Outlook::Coming => asked = asked.or_else(|| views.want(campaign)),
+                Outlook::Lost => return Awaited::Lost,
+                Outlook::NotComing => return Awaited::NotComing,
             },
             Err(error) => {
                 bevy::log::warn!(reason = %error, "saved full view refused; reading the save itself");
-                return AwaitedView::NotComing;
+                return Awaited::NotComing;
             }
         }
         thread::sleep(SAVED_VIEW_POLL);
         // A reading that the player has moved on from is dropped here.
         tasks::futures_lite::future::yield_now().await;
+    }
+}
+
+/// What was saved beside the full view of a closed period, for a reader that opens a page of it in either view. Where
+/// the period's view is `coming`, it waits for it as the full view does.
+pub(crate) fn saved_readings(
+    reader: &ObserverEconomyReader,
+    (campaign, period): (CampaignId, u64),
+    coming: bool,
+) -> Option<SavedReadings> {
+    let views = SavedViews::of_player()?;
+    let read = || reader.saved_readings(&views, campaign, period);
+    match tasks::block_on(awaited(&views, campaign, coming, read)) {
+        Awaited::Saved(readings) => Some(*readings),
+        Awaited::NotComing | Awaited::Lost => None,
     }
 }
 
@@ -1619,16 +1646,18 @@ async fn read_saved_frame(
     game_behind: bool,
 ) -> Option<ObservationRead> {
     let started = Instant::now();
-    let view = match saved_view(reader.as_ref().ok()?, &views?, requested, coming).await {
-        AwaitedView::Saved(view) => view,
-        AwaitedView::Lost if game_behind => {
+    let (reader, views) = (reader.as_ref().ok()?, views?);
+    let read = || reader.saved_view(&views, requested.campaign, requested.tick);
+    let view = match awaited(&views, requested.campaign, coming, read).await {
+        Awaited::Saved(view) => view,
+        Awaited::Lost if game_behind => {
             return Some(ObservationRead {
                 result: Ok(ObservationOutput::ViewLost),
                 cursor: ReadCursor::KnownPreview,
             })
         }
         // A game that is only watched has no other view to go back to.
-        AwaitedView::NotComing | AwaitedView::Lost => return None,
+        Awaited::NotComing | Awaited::Lost => return None,
     };
     let presentation_read_elapsed_ns = qualification::elapsed(started).ok()?;
     bevy::log::info!(target: "babylon_client::timing",
@@ -2183,7 +2212,7 @@ pub(crate) fn send_campaign_switch(
         Ok(()) => state.switch_sent(),
         Err(mpsc::TrySendError::Full(_)) => {}
         Err(mpsc::TrySendError::Disconnected(_)) => {
-            state.disconnect("Runtime disconnected; close and relaunch Babylon.".into());
+            state.disconnect(ENGINE_STOPPED.into());
         }
     }
 }

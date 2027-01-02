@@ -1,0 +1,76 @@
+ADR427_places_vote_their_offices_budgets_once_a_year:
+  status: accepted
+  date: '2026-12-29'
+  title: At the end of every thirteenth period each place in the country sets each of its offices' budgets to what the office's plan costs then, and the county's vote is news
+  issue: PER-425
+  evidence_class: Derived (every amount is read from wages, prices, plans, wear and fees the game already counts; the year is the thirteen periods the debt books use; no new number and no draw)
+  authority:
+    - >-
+      Director, 2026-11-28, approved the public agencies design as written
+      (ADR331 R5). Its G8: "Budgets are voted once a year, in each body's
+      budget period: what each row and program gets, by rank, from what its
+      rules and taxes will bring." Its G15: a body's choice is news.
+    - >-
+      Director, 2026-11-28, on what the player sees of a public body without
+      earning it: "Rule, voted budget, acts (Recommended)" (ADR330 T6).
+    - >-
+      Director, 2026-12-29: "Use the attached handoff document and our
+      previous Duet conversations to continue the entire completion
+      checklist." The document, which is not her own words, lists: "Finish
+      agency budgets and annual decisions before expanding governments and
+      movements abroad."
+  context: |
+    The opening sets an office's operating grant to what its plan costs above
+    its fees. Nothing set it again. A place offers its money to its rows in
+    proportion to their amounts (PER-380), so for the whole game it shared by
+    the crews, wages and prices of the first day. Only a county pay floor
+    moved an amount (ADR364 R11).
+  decision: |
+    B1. THE BUDGET PERIOD is each thirteenth period, for every place alike.
+    B2. WHAT IS VOTED. Each operating grant of each place in the country
+      becomes what the office's standing plan costs as the period closes: its
+      wages and inputs and the wear of its machines, less the fees of that
+      plan at the posted price, and less what another row of its place pays
+      for (the force's payroll, ADR362 R7).
+    B3. TWO OFFICES KEEP THEIR AMOUNT. One without a standing plan has no
+      figures to vote on. One that went short in the period that closes can
+      be set more and not less, because its plan may be small only for want
+      of money, and a single bad turn would become its size for good.
+    B4. THE CITY OFFICE. The county's grant to a municipal office moves with
+      that office's own row, as it does under a pay floor.
+    B5. WHAT KEEPS ITS OWN RULE. The relief list (ADR301), the force, its
+      visits and the debt (ADR362). Elsewhere household support still takes
+      what the offices leave (ADR381).
+    B6. A VOTE MOVES NO MONEY. The money still follows what a place takes in,
+      and a place that is short still cuts (ADR331 G10).
+    B7. NEWS. The county's vote is an act of its administration, with every
+      first-class row as it was and as it is set. A voted budget is a public
+      record, so its rows open to everybody. The county's ledger names the
+      end of the turn of the next vote.
+    B8. WHERE. A national campaign with the places' roster (the same one that
+      sends unused grants back). No field is added to a save.
+  alternatives_rejected:
+    - >-
+      Vote every period: the amounts would follow each period's shortage, and
+      a budget nobody can see coming is not a season.
+    - >-
+      Vote from the year's receipts: a place's offers already follow what it
+      takes in, so the amounts only settle who gets which share.
+    - >-
+      Let the regions abroad vote too: the handoff puts governments abroad
+      after this.
+  not_built: |
+    The higher bodies' votes (the national fund's place grants keep their
+    amounts), funding rules as rows (G2), a school district of its own (G1),
+    acts beyond the vote (G5, G6), and a seat's motion on the budget, which
+    the Director has not been asked about.
+  verification:
+    - babylon-material-circuit src/financial/vote.rs
+    - babylon-material-circuit tests/market_clearing/budget_vote.rs
+    - babylon-tick src/county_budget_period_events.rs (in county_law_tests.rs)
+    - babylon-client src/organizer/county_budget_panel.rs
+  related:
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted
+    - ADR362_a_short_county_chooses_creditors_or_city_pd
+    - ADR364_seats_laws_and_the_county_election
+    - ADR381_a_grant_covers_what_a_public_workplace_needs

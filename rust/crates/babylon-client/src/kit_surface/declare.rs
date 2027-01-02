@@ -30,7 +30,9 @@ pub(super) fn declare_kit_trees(
             .chain(parents.iter_ancestors(entity))
             .find_map(|candidate| roots.get(candidate).ok());
         if let Some(KitSurface(id)) = root {
-            commands.entity(entity).insert(DeclaredSurface::new(*id));
+            commands
+                .entity(entity)
+                .try_insert(DeclaredSurface::new(*id));
         }
     }
 }

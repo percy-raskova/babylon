@@ -4,7 +4,8 @@ use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabNavigationPlugin;
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
 use bevy::prelude::Time;
-use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Update};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, PostUpdate, Update};
+use bevy::ui::UiSystems;
 use bevy::ui_widgets::ButtonPlugin;
 
 use crate::theme::{InterfaceSystems, InterfaceThemePlugin};
@@ -13,7 +14,7 @@ use super::card_motion::{self, Motion};
 use super::tooltip::{
     self, TooltipBodyRequested, TooltipPageRequested, TooltipSettings, TooltipState, TooltipSystems,
 };
-use super::{cut_part, dialog, imperial_rent, key, menu_list, view_badge};
+use super::{cut_part, dialog, imperial_rent, key, link, menu_list, table_row, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
 /// duplicate plugin, and `DefaultPlugins` already holds most of these.
@@ -96,10 +97,16 @@ impl Plugin for KitPlugin {
                 cut_part::follow_part_state,
                 dialog::follow_dialog_status,
                 key::apply_key_looks,
+                link::apply_link_looks,
                 menu_list::follow_menu_lists,
+                table_row::apply_row_looks,
                 view_badge::follow_theme,
             )
                 .in_set(InterfaceSystems::Follow),
+        );
+        app.add_systems(
+            PostUpdate,
+            link::keep_lines_whole.after(UiSystems::PostLayout),
         );
     }
 }

@@ -9,7 +9,7 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{ClassesPlate, Perspective};
+use super::state::{ClassesPlate, MarketPlate, Perspective};
 use super::table::{self, Move, PlateTurn, SessionFacts};
 use crate::observer::ObserverSession;
 use crate::observer_title;
@@ -162,16 +162,20 @@ fn write_next_states(world: &mut World, step: Move) {
             Place::Organizer(inspector) => set_next(world, Some(inspector)),
             Place::Classes(rail) => set_next(world, Some(rail)),
             Place::Circulation(rail) => set_next(world, Some(rail)),
+            Place::Market(rail) => set_next(world, Some(rail)),
         }
     }
-    if let Some(turn) = step.plate {
-        let side = match turn {
-            PlateTurn::Next => world
+    match step.plate {
+        None => {}
+        Some(PlateTurn::Next) => {
+            let side = world
                 .get_resource::<State<ClassesPlate>>()
-                .map(|plate| plate.get().turned()),
-            PlateTurn::Ties => Some(ClassesPlate::Ties),
-        };
-        set_next(world, side);
+                .map(|plate| plate.get().turned());
+            set_next(world, side);
+        }
+        Some(PlateTurn::Side(side)) => set_next(world, Some(side)),
+        Some(PlateTurn::Company) => set_next(world, Some(MarketPlate::Company)),
+        Some(PlateTurn::Everybody) => set_next(world, Some(MarketPlate::Everybody)),
     }
 }
 

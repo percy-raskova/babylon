@@ -113,10 +113,11 @@ They are presentation only and make no mechanical claims.
 ## Card sheets
 
 `cards/make_cards.py` draws every file in `assets/cards`. The paper, the frames, the backs and the
-glyphs are drawn by program and use no outside art or font. The pictures on the Contact cards are
-two-ink prints cut from Babylon's own illustrations. `cards/cards.toml` names the illustration each
-one is cut from and pins every file. `cards/card_sounds.py` makes the four card sounds from computed
-noise and tones. They use no recording and no sampled instrument. The project distributes them under `AGPL-3.0-or-later`.
+glyphs are drawn by program and use no outside art or font. The pictures on the Contact cards, the
+two over the end of a strike, and the four over a count and over a vote of the county's commission,
+are two-ink prints cut from Babylon's own illustrations.
+`cards/cards.toml` names the illustration each one is cut from and pins every file.
+`cards/card_sounds.py` makes the four card sounds from computed noise and tones. They use no recording and no sampled instrument. The project distributes them under `AGPL-3.0-or-later`.
 
 ## The sign of imperial rent
 

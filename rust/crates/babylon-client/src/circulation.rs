@@ -23,4 +23,9 @@ mod rivers;
 mod scene;
 
 pub use plugin::CirculationPlugin;
-pub(crate) use plugin::OPEN_LABEL;
+pub(crate) use plugin::{CirculationCommand, OPEN_LABEL};
+/// Test support: the payments of a small country.
+#[cfg(test)]
+pub(crate) use reading::support;
+pub(crate) use reading::WithRegion;
+pub(crate) use scene::Near;

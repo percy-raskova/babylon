@@ -132,6 +132,18 @@ impl WikiNavigation {
         true
     }
 
+    /// A label can contain facts disclosed only on the turn that supplied the link.
+    pub(super) fn forget_labels(&mut self) {
+        for page in self
+            .current
+            .iter_mut()
+            .chain(&mut self.back)
+            .chain(&mut self.forward)
+        {
+            page.label = None;
+        }
+    }
+
     /// Close the page view; history is kept for nothing, by design.
     pub fn close(&mut self) {
         self.current = None;

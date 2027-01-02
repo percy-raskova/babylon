@@ -1,10 +1,11 @@
 //! Shared navigation regressions through native organizer and production handlers.
 
+use crate::classes::day::Level;
 use crate::navigation::support;
-use crate::navigation::Place;
-use crate::navigation::Workspace;
+use crate::navigation::{ClassesPlate, MarketPlate, Navigate, Place, Workspace};
 use crate::observer::Perspective;
 use crate::observer_focus::ObserverFocusPolicy;
+use babylon_persistence::money_journal::ShareLineKind;
 use bevy::input::keyboard::Key;
 use bevy::input::ButtonState;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -17,6 +18,7 @@ use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame};
 use crate::production::{ProductionCommand, ProductionNavigation};
+use crate::selection::{support as counties, Selection, Thing};
 use crate::ui::dossier_card::DossierRefresh;
 use crate::visit_history::{self, NavigationAction, NavigationButton, NavigationHistory};
 
@@ -156,12 +158,13 @@ fn evidence_back_closes_the_top_panel_before_returning_to_world() {
     let mut app = app();
     app.world_mut().write_message(ProductionCommand::Map);
     app.update();
-    app.world_mut().write_message(ProductionCommand::Open);
+    app.world_mut().write_message(OrganizerAction::Open);
     app.update();
+    inspect(&mut app, OrganizerInspector::Evidence);
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Evidence,
-        "organizer campaigns use earned evidence"
+        "the reports open in the organizer's workspace"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
@@ -366,6 +369,57 @@ fn perspective_reset_and_observer_only_campaigns_cannot_reuse_organizing_history
         app.world().resource::<InputFocus>().get(),
         focus,
         "a refused Home leaves focus alone"
+    );
+}
+
+/// Whoever follows a thing from screen to screen comes back the same way: each screen on the side of its plate where they
+/// left it, with what they had picked there and as far up as they looked.
+#[test]
+fn back_returns_to_each_screen_as_it_was_left() {
+    let mut app = app();
+    app.init_resource::<Level>();
+    app.update();
+    let picks = |app: &mut App, site: &str| {
+        let mut selection = app.world_mut().resource_mut::<Selection>();
+        selection.pick(Thing::Site(site.into()), Some(counties::macomb()));
+        app.update();
+    };
+    let picked = |app: &App| {
+        let selection = app.world().resource::<Selection>();
+        (selection.site().map(str::to_owned), selection.company())
+    };
+    let bread = ShareLineKind::Company([1; 32]);
+
+    support::navigate(&mut app, Navigate::ShowPlate(ClassesPlate::Day));
+    app.update();
+    *app.world_mut().resource_mut::<Level>() = Level::Earth;
+    picks(&mut app, "mill");
+    support::navigate(&mut app, Navigate::ShowCompany);
+    app.update();
+    let mut selection = app.world_mut().resource_mut::<Selection>();
+    selection.pick_company(Some(bread));
+    selection.stand_in(Some(counties::washtenaw()));
+    *app.world_mut().resource_mut::<Level>() = Level::County;
+    app.update();
+    support::navigate(&mut app, Navigate::Show(Place::CIRCULATION));
+    app.update();
+    picks(&mut app, "bakery");
+
+    press(&mut app, NavigationAction::Back);
+    let page = app.world().resource::<State<MarketPlate>>();
+    assert_eq!(*page.get(), MarketPlate::Company);
+    assert_eq!(picked(&app), (None, Some(bread)));
+    press(&mut app, NavigationAction::Back);
+    let side = app.world().resource::<State<ClassesPlate>>();
+    assert_eq!(*side.get(), ClassesPlate::Day);
+    assert_eq!(picked(&app), (Some("mill".to_owned()), None));
+    assert_eq!(*app.world().resource::<Level>(), Level::Earth);
+    press(&mut app, NavigationAction::Back);
+    let at = support::position(&app);
+    assert_eq!(at.workspace(), Some(Workspace::Organizer));
+    assert!(
+        !app.world().resource::<NavigationHistory>().can_go_back(),
+        "going back is no visit"
     );
 }
 

@@ -12,8 +12,8 @@ use babylon_material_circuit::{
     MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
     MemberLaborCapacityRow, MonetaryCircuit, PlaceStaffingError, PoolMembers, ProcessId,
     PublicProgramReceipt, RecurringEconomy, ResidentWorkforceAttrition, StaffingError,
-    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPoolState,
-    StaffingState, StaffingWorkRequest, WorkplaceStanding,
+    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt, StaffingMemberState,
+    StaffingPlace, StaffingPoolState, StaffingState, StaffingWorkRequest, WorkplaceStanding,
 };
 use babylon_persistence::economic_catalog::{EconomicCatalogError, EconomicOpening};
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -545,15 +545,16 @@ pub fn check_persons(
     }
 }
 
-/// The labor force falls by exactly what was removed, or the period is refused.
+/// The labor force changes by exactly the people who left it and joined it, or the period is refused.
 pub fn check_labor_force(
     period: u64,
     before: u64,
-    removed: u64,
+    (left, joined): (u64, u64),
     after: u64,
 ) -> Result<(), BenchError> {
     let expected = before
-        .checked_sub(removed)
+        .checked_sub(left)
+        .and_then(|people| people.checked_add(joined))
         .ok_or(BenchError::Arithmetic { period })?;
     if expected == after {
         Ok(())
@@ -701,12 +702,18 @@ fn births_and_deaths(
     Ok((births, deaths))
 }
 
-/// The persons each attrition row takes out of the workforce.
-fn removed_persons(period: u64, rows: &[ResidentWorkforceAttrition]) -> Result<u64, BenchError> {
+/// The persons the attrition rows take out of the workforce, and those they bring into it.
+fn changed_persons(
+    period: u64,
+    rows: &[ResidentWorkforceAttrition],
+) -> Result<(u64, u64), BenchError> {
     rows.iter()
-        .try_fold(0_u64, |sum, row| {
-            sum.checked_add(row.employed_removed)?
-                .checked_add(row.reserve_removed)
+        .try_fold((0_u64, 0_u64), |(left, joined), row| {
+            Some((
+                left.checked_add(row.employed_removed)?
+                    .checked_add(row.reserve_removed)?,
+                joined.checked_add(row.reserve_returned)?,
+            ))
         })
         .ok_or(BenchError::Arithmetic { period })
 }
@@ -732,23 +739,31 @@ fn shrink_pool(
         let waiting = member
             .reserve()
             .checked_sub(row.reserve_removed)
+            .and_then(|n| n.checked_add(row.reserve_returned))
             .ok_or(StaffingError::PopulationInvariant)?;
         let living = working
             .checked_add(waiting)
             .ok_or(StaffingError::Arithmetic)?;
-        let binding = member.binding().with_living_force(living)?;
+        let held = member.binding();
+        let binding = StaffingMemberBinding::from_living_force(
+            held.member_id(),
+            held.household_id(),
+            held.residence(),
+            living,
+        );
         members.push(StaffingMemberState::try_new(binding, working, waiting)?);
         employed = employed
             .checked_sub(row.employed_removed)
             .ok_or(StaffingError::PopulationInvariant)?;
         reserve = reserve
             .checked_sub(row.reserve_removed)
+            .and_then(|n| n.checked_add(row.reserve_returned))
             .ok_or(StaffingError::PopulationInvariant)?;
     }
     let force = employed
         .checked_add(reserve)
         .ok_or(StaffingError::Arithmetic)?;
-    let binding = pool.binding().with_living_force(force)?;
+    let binding = pool.binding().with_people(force);
     let next =
         StaffingPoolState::try_new(binding, employed, reserve, pool.previous_unretained_hours())?;
     Ok((
@@ -785,7 +800,7 @@ fn attrition(
             flat.push((held.pool_id, member.clone()));
         }
     }
-    let rows = engine::reconcile_resident_workforce(lifecycle, &flat).map_err(&failed)?;
+    let rows = engine::reconcile_resident_workforce(lifecycle, &[], &flat).map_err(&failed)?;
     let by_member: BTreeMap<_, _> = rows.iter().map(|row| (row.member_id, row)).collect();
     let mut pools = Vec::with_capacity(members.len());
     let mut kept = Vec::with_capacity(members.len());
@@ -995,6 +1010,7 @@ fn spare_money_raised(
 /// The receipts of the transition, in the family the reader reads.
 fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        off_the_job: vec![],
         agency_paid: Vec::new(),
         household_time: mem::take(&mut transition.household_time),
         household_lifecycle: mem::take(&mut transition.household_lifecycle),
@@ -1212,9 +1228,9 @@ impl CountryBench {
             &self.members,
             closed.household_lifecycle(),
         )?;
-        let removed = removed_persons(period, &attrited.rows)?;
+        let changed = changed_persons(period, &attrited.rows)?;
         let after_attrition = labor_force(period, &attrited.staffing)?;
-        check_labor_force(period, before, removed, after_attrition)?;
+        check_labor_force(period, before, changed, after_attrition)?;
         if self.set.seeks_in_place() {
             return self.finish_in_places(period, closed, attrited, after_attrition);
         }
@@ -1231,7 +1247,7 @@ impl CountryBench {
         check_labor_force(
             period,
             after_attrition,
-            0,
+            (0, 0),
             labor_force(period, &staffed.staffing)?,
         )?;
         let mut transition = closed
@@ -1282,7 +1298,7 @@ impl CountryBench {
         check_labor_force(
             period,
             after_attrition,
-            0,
+            (0, 0),
             labor_force(period, &placed.state)?,
         )?;
         let mut transition = closed

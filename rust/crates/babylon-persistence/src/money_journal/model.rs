@@ -28,7 +28,15 @@ pub enum JournalError {
 }
 impl std::fmt::Display for JournalError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-        write!(formatter, "money journal refused: {self:?}")
+        match self {
+            Self::CoverageAbsent => {
+                formatter.write_str("The money of this period isn't written down yet.")
+            }
+            Self::DetailExpired => formatter.write_str(
+                "The single payments of this period are no longer kept, only their sums.",
+            ),
+            other => write!(formatter, "money journal refused: {other:?}"),
+        }
     }
 }
 impl std::error::Error for JournalError {}
@@ -62,6 +70,11 @@ pub enum MoneyPurpose {
     RentReturned,
     MortgagePayment,
     RentTake,
+    StreetSale,
+    Theft,
+    HomeLoanInterest,
+    HomeLoanPrincipal,
+    HomePurchase,
 }
 impl MoneyPurpose {
     #[must_use]
@@ -92,6 +105,11 @@ impl MoneyPurpose {
             Self::RentReturned => "rent_returned",
             Self::MortgagePayment => "mortgage_payment",
             Self::RentTake => "rent_take",
+            Self::StreetSale => "street_sale",
+            Self::Theft => "theft",
+            Self::HomeLoanInterest => "home_loan_interest",
+            Self::HomeLoanPrincipal => "home_loan_principal",
+            Self::HomePurchase => "home_purchase",
         }
     }
     pub(super) fn parse(value: &str) -> Result<Self, JournalError> {
@@ -121,6 +139,11 @@ impl MoneyPurpose {
             "rent_returned" => Ok(Self::RentReturned),
             "mortgage_payment" => Ok(Self::MortgagePayment),
             "rent_take" => Ok(Self::RentTake),
+            "street_sale" => Ok(Self::StreetSale),
+            "theft" => Ok(Self::Theft),
+            "home_loan_interest" => Ok(Self::HomeLoanInterest),
+            "home_loan_principal" => Ok(Self::HomeLoanPrincipal),
+            "home_purchase" => Ok(Self::HomePurchase),
             _ => Err(JournalError::Projection),
         }
     }
@@ -323,6 +346,11 @@ fn purpose(value: MoneyTransferPurpose) -> (MoneyPurpose, Option<MoneyReference>
                 CashTransferPurpose::RentReturned => P::RentReturned,
                 CashTransferPurpose::MortgagePayment => P::MortgagePayment,
                 CashTransferPurpose::RentTake => P::RentTake,
+                CashTransferPurpose::StreetSale => P::StreetSale,
+                CashTransferPurpose::Theft => P::Theft,
+                CashTransferPurpose::HomeLoanInterest => P::HomeLoanInterest,
+                CashTransferPurpose::HomeLoanPrincipal => P::HomeLoanPrincipal,
+                CashTransferPurpose::HomePurchase => P::HomePurchase,
             },
             None,
         ),

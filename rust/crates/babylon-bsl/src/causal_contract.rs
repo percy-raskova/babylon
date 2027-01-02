@@ -300,16 +300,16 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
         owner: "Director",
-        date: "2026-11-14",
-        adr: "ADR297",
+        date: "2026-12-23",
+        adr: "ADR421",
     },
     GovernedRuleAttribution {
         rule_id: "company/portfolio-investment",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Designed,
         owner: "Director",
-        date: "2026-11-14",
-        adr: "ADR297",
+        date: "2026-12-23",
+        adr: "ADR421",
     },
     governed_attribution("control-ratio/c01-prisoner-census", RuleRole::Mechanic),
     governed_attribution("control-ratio/c02-publish-census", RuleRole::Mechanic),
@@ -363,6 +363,22 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-23",
         adr: "ADR451",
     },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p6-gone",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR493",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p7-home",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR493",
+    },
     governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
     governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
     governed_attribution("decomposition/p03-trigger", RuleRole::Mechanic),
@@ -385,6 +401,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-09-05",
         adr: "ADR255",
+    },
+    GovernedRuleAttribution {
+        rule_id: "home-market/price",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR431",
     },
     GovernedRuleAttribution {
         rule_id: "homes/period",
@@ -435,6 +459,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR430",
     },
     GovernedRuleAttribution {
+        rule_id: "landlord/buys",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR431",
+    },
+    GovernedRuleAttribution {
         rule_id: "landlord/files",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Designed,
@@ -483,6 +515,38 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR440",
     },
     GovernedRuleAttribution {
+        rule_id: "nation/insofar-as",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR480",
+    },
+    GovernedRuleAttribution {
+        rule_id: "nation/period",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR480",
+    },
+    GovernedRuleAttribution {
+        rule_id: "nation/set-aside",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR484",
+    },
+    GovernedRuleAttribution {
+        rule_id: "nation/settler-program",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR480",
+    },
+    GovernedRuleAttribution {
         rule_id: "organizer/organizer-practice",
         role: RuleRole::Intent,
         evidence: EvidenceClass::Designed,
@@ -505,6 +569,30 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-10-29",
         adr: "ADR291",
+    },
+    GovernedRuleAttribution {
+        rule_id: "street/goes-short",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR490",
+    },
+    GovernedRuleAttribution {
+        rule_id: "street/period",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR490",
+    },
+    GovernedRuleAttribution {
+        rule_id: "street/spending",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR490",
     },
     // The engine's own choice fixture, not a game rule: see its row in
     // `GOVERNED_EFFECT_ALLOWANCES`.
@@ -1300,6 +1388,12 @@ fn write_effect(write: &Write) -> EffectSignature {
         | Write::MembershipCurrencyAttribute { field, .. } => {
             EffectSignature::MembershipField(field.clone())
         }
+        Write::NodeAdded { .. } => EffectSignature::Shape(ShapeVerb::AddNode),
+        Write::NodeRemoved { .. } => EffectSignature::Shape(ShapeVerb::RemoveNode),
+        Write::EdgeAdded { .. } => EffectSignature::Shape(ShapeVerb::AddEdge),
+        Write::EdgeRemoved { .. } => EffectSignature::Shape(ShapeVerb::RemoveEdge),
+        Write::HyperedgeAdded { .. } => EffectSignature::Shape(ShapeVerb::AddHyperedge),
+        Write::HyperedgeRemoved { .. } => EffectSignature::Shape(ShapeVerb::RemoveHyperedge),
     }
 }
 
@@ -1941,13 +2035,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 44);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 55);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            38
+            49
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1977,8 +2071,8 @@ mod tests {
                 "vitality/food-stamps" | "vitality/need-evidence" => {
                     (EvidenceClass::Derived, "2026-12-23", "ADR404")
                 }
-                "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
-                "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
+                "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-12-23", "ADR421"),
+                "company/portfolio-investment" => (EvidenceClass::Designed, "2026-12-23", "ADR421"),
                 "control-ratio/measured" => (EvidenceClass::Derived, "2026-12-23", "ADR450"),
                 "control-ratio/prison-p1-doors" | "control-ratio/prison-p2-custody" => {
                     (EvidenceClass::Designed, "2026-12-23", "ADR450")
@@ -1988,8 +2082,23 @@ mod tests {
                 | "control-ratio/prison-p5-ending" => {
                     (EvidenceClass::Designed, "2026-12-23", "ADR451")
                 }
+                "control-ratio/prison-p6-gone" | "control-ratio/prison-p7-home" => {
+                    (EvidenceClass::Derived, "2026-12-24", "ADR493")
+                }
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
+                "home-market/price" | "landlord/buys" => {
+                    (EvidenceClass::Designed, "2026-12-24", "ADR431")
+                }
                 "homes/period" => (EvidenceClass::Derived, "2026-12-23", "ADR430"),
+                "nation/insofar-as" | "nation/settler-program" => {
+                    (EvidenceClass::Designed, "2026-12-24", "ADR480")
+                }
+                "nation/set-aside" => (EvidenceClass::Designed, "2026-12-24", "ADR484"),
+                "nation/period" => (EvidenceClass::Derived, "2026-12-24", "ADR480"),
+                "street/goes-short" | "street/period" => {
+                    (EvidenceClass::Derived, "2026-12-24", "ADR490")
+                }
+                "street/spending" => (EvidenceClass::Designed, "2026-12-24", "ADR490"),
                 "landlord/asking-rent"
                 | "landlord/files"
                 | "landlord/gives-way"

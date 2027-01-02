@@ -4,6 +4,9 @@ mod agitation;
 #[path = "organizer/aid.rs"]
 mod aid;
 
+#[path = "organizer/cadre.rs"]
+mod cadre;
+
 #[path = "organizer/compact.rs"]
 mod compact;
 
@@ -49,8 +52,17 @@ mod organize_at;
 #[path = "organizer/tenants.rs"]
 mod tenants;
 
+#[path = "organizer/full_time.rs"]
+mod full_time;
+
 #[path = "organizer/growth.rs"]
 mod growth;
+#[path = "organizer/members_hours.rs"]
+mod members_hours;
+#[path = "organizer/strike_help.rs"]
+mod strike_help;
+#[path = "organizer/through_a_program.rs"]
+mod through_a_program;
 
 #[path = "organizer/campaign.rs"]
 mod campaign;
@@ -66,3 +78,9 @@ mod prison;
 
 #[path = "organizer/engagement_books.rs"]
 mod engagement_books;
+
+#[path = "organizer/faction.rs"]
+mod faction;
+
+#[path = "organizer/going_to_them.rs"]
+mod going_to_them;

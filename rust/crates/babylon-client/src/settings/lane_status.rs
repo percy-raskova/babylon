@@ -74,6 +74,8 @@ pub(crate) enum LaneReading {
     /// The file has not been read.
     #[default]
     Unread,
+    /// This launch excluded City PD, even if there is a report from an earlier session.
+    Disabled,
     /// There is no file: the engine has not started the lane.
     Missing,
     /// The file could not be read or understood, with the reason.
@@ -102,6 +104,9 @@ pub(crate) fn status_line(model: DecisionModelSettings, reading: &LaneReading) -
         return "Off; City PD uses its rotation rule".into();
     }
     match reading {
+        LaneReading::Disabled => {
+            "Off for this launch. Check Babylon Setup. City PD uses its rotation rule.".into()
+        }
         LaneReading::Unread | LaneReading::Missing => "Not started yet".into(),
         LaneReading::Unreadable(reason) => format!("Model status unknown: {reason}"),
         LaneReading::Status(status) => match (status.requested, status.running) {

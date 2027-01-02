@@ -13,6 +13,8 @@ use crate::observer_io::ObservationCache;
 use crate::observer_map3d::money_map::household::{self, HouseholdRead};
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverUiState;
+use crate::selection::Selection;
+use crate::turn_on_screen::TurnOnScreen;
 use crate::ui::Interaction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -127,7 +129,7 @@ pub(super) fn rebuild_rows(
     mut commands: Commands,
     roots: Query<Entity, With<Rows>>,
     (observation, view): (ProductionObservation, Navigation),
-    navigation: Res<ProductionNavigation>,
+    (navigation, selected): (Res<ProductionNavigation>, Res<Selection>),
     controls: Query<(&CustomerControl, &Interaction)>,
     mut focus: Option<ResMut<InputFocus>>,
     mut previous: Local<Controls>,
@@ -136,6 +138,7 @@ pub(super) fn rebuild_rows(
         && !observation.frame.is_changed()
         && !observation.state.is_changed()
         && !navigation.is_changed()
+        && !selected.is_changed()
     {
         return;
     }
@@ -144,9 +147,8 @@ pub(super) fn rebuild_rows(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let next = navigation
-        .selected_site
-        .as_ref()
+    let next = selected
+        .site()
         .filter(|_| {
             view.workspace() == Some(Workspace::Production)
                 && snapshot.is_some()
@@ -155,8 +157,8 @@ pub(super) fn rebuild_rows(
         })
         .map(|site| CustomerScope {
             context: observation.state.context(),
-            retailer: site.clone(),
-            household: navigation.household,
+            retailer: site.to_owned(),
+            household: selected.household(),
             authorized: accounting::authorized(&observation.state),
         });
     if previous.scope == next && !observation.frame.is_changed() {
@@ -272,9 +274,10 @@ impl Receipt {
 fn request(
     observation: &ProductionObservation,
     navigation: &ProductionNavigation,
+    selected: &Selection,
     position: NavigationSnapshot,
 ) -> Option<HouseholdRead> {
-    let principal = navigation.household?;
+    let principal = selected.household()?;
     if !accounting::authorized(&observation.state)
         || navigation.reading_section != ProductionReadingSection::Flow
     {
@@ -282,24 +285,24 @@ fn request(
     }
     let frame = observation.frame.for_session(&observation.state)?;
     let snapshot = frame.production.as_ref()?;
-    let site = navigation.selected_site.as_ref()?;
-    if !navigation::readings_panel_visible(navigation, position, Some(snapshot))
+    let site = selected.site()?;
+    if !navigation::readings_panel_visible(position, Some(snapshot))
         || !served(snapshot, site, principal, frame.resolve_tick)
     {
         return None;
     }
     Some(HouseholdRead {
-        context: observation.state.context(),
+        turn: TurnOnScreen::of(&observation.state, &observation.frame)
+            .filter(|turn| turn.closed().is_some())?,
         principal,
-        retailer: Some(site.clone()),
-        foundation: frame.foundation_digest.clone(),
-        tick_hash: frame.tick_content_hash.clone()?,
+        retailer: Some(site.to_owned()),
     })
 }
 
 pub(super) fn update(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
+    selected: Res<Selection>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     (cache, atlas): (Option<Res<ObservationCache>>, Res<CountyAtlas>),
@@ -308,13 +311,14 @@ pub(super) fn update(
     if !observation.frame.is_changed()
         && !observation.state.is_changed()
         && !navigation.is_changed()
+        && !selected.is_changed()
         && !position.is_changed()
         && !ui.is_changed()
         && !position.is_changed()
     {
         return;
     }
-    let current = request(&observation, &navigation, position.snapshot());
+    let current = request(&observation, &navigation, &selected, position.snapshot());
     if receipt.request != current {
         receipt.text = current.as_ref().map(|key| {
             let result = key.read(cache.as_deref(), &observation.state, &observation.frame);

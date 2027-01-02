@@ -2,7 +2,7 @@
 use super::Reference;
 use crate::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 use crate::production_observation::{
-    PhysicalRouteIndex, ProductionRouteTransport, ProductionSnapshot,
+    PhysicalRouteIndex, ProductionRouteTransport, ProductionSnapshot, SharedText,
 };
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
@@ -35,7 +35,7 @@ pub enum AccessDirection {
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Corridor {
-    pub route_id: String,
+    pub route_id: SharedText,
     pub distance_mm: Option<u64>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]

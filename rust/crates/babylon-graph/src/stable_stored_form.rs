@@ -15,12 +15,15 @@
 //!    its members;
 //! 6. six value sections: node f64, edge f64, node Currency, hyperedge f64, membership f64 and
 //!    membership Currency. A section lists its fields, and for each field its values: the place of
-//!    the owner, then the value.
+//!    the owner, then the value;
+//! 7. the two allocators' next ids (`u64` each), and only in a world where they are past the highest
+//!    live element, because a rule took one out (ADR423). Any other world ends with the values.
 //!
 //! A name is its length (`u32`) and its bytes, a place is a `u32`, and a list starts with its count
 //! (`u32`). A membership's place counts the members of every hyperedge in order.
 use std::collections::BTreeSet;
 
+use crate::allocator_state::AllocatorCursors;
 use crate::stable_element::StableIdentityError;
 use crate::stable_state::{
     self, StableGraphStateRows, StableGraphStateRowsInput, MAX_STABLE_GRAPH_ATTRIBUTES,
@@ -134,6 +137,10 @@ pub(crate) fn encode(
             )
         }),
     )?;
+    if let Some(cursors) = rows.cursors() {
+        output.put(&cursors.next_node.to_be_bytes())?;
+        output.put(&cursors.next_hyperedge.to_be_bytes())?;
+    }
     Ok(output.0)
 }
 
@@ -306,6 +313,7 @@ pub(crate) fn decode(
             )
         },
     )?;
+    let cursors = input.cursors()?;
     if !input.0.is_empty() {
         return Err(refusal("stored graph trailing bytes"));
     }
@@ -322,6 +330,7 @@ pub(crate) fn decode(
             hyperedge_f64,
             membership_f64,
             membership_currency,
+            cursors,
         },
     ))
 }
@@ -383,6 +392,17 @@ impl<'a> Reader<'a> {
         let text = std::str::from_utf8(self.take(length)?)
             .map_err(|_| refusal("stored graph name bytes"))?;
         stable_state::copy_stable_string("stored graph name", text)
+    }
+
+    /// The allocators' next ids, or none where the bytes end with the values.
+    fn cursors(&mut self) -> Result<Option<AllocatorCursors>, StableIdentityError> {
+        if self.0.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(AllocatorCursors {
+            next_node: u64::from_be_bytes(self.array()?),
+            next_hyperedge: u64::from_be_bytes(self.array()?),
+        }))
     }
 
     /// Read a place and return what stands there.

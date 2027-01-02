@@ -30,7 +30,9 @@ pub fn observed_stoppage(
     state: &OrganizerState,
 ) -> Option<ObservedStoppage> {
     let terms = config.strike?;
-    let call = state.strike_call.filter(|call| call.workplace.is_none())?;
+    let call = state
+        .standing_calls()
+        .find(|call| call.workplace.is_none())?;
     Some(ObservedStoppage {
         site_id: terms.site_id,
         unit_id: terms.unit_id,

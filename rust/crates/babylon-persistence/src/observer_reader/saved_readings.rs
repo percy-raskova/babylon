@@ -4,11 +4,18 @@
 //! holds neither the campaign's founding nor the period's registers.
 
 use super::bills;
+use super::came_over::{self, EveryGroup, Remembered};
 use super::company_decision::{self, CompanyDecisionReport, CompanyFounding, DecisionSubject};
 use super::county_books::{self, CountyBooks};
+use super::hours::{self, Hours, PlaceDay};
 use super::household;
+use super::money_use;
+use super::saved_hours::{Page, Places, Work};
 use super::site_procurement;
-use super::{AllBillsReading, HouseholdPeriodReport, SiteBillsReading, SiteProcurementReading};
+use super::{
+    AllBillsReading, HouseholdPeriodReport, MoneyUseReading, SiteBillsReading,
+    SiteProcurementReading,
+};
 use super::{ObserverEconomyError, ObserverMaterialCursor};
 use crate::company_statements::{
     self, CompanyBalance, CompanyOpening, CompanyOpeningReport, CompanyStatementsError,
@@ -23,8 +30,8 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CompanyCondition, CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence,
-    CompanyProcessPlan, FinalDemandPrincipalId, MaterialCircuitState, ProcessId, SiteId,
+    CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence, FinalDemandPrincipalId,
+    MaterialCircuitState, ProcessId, SiteId,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -109,6 +116,8 @@ pub(super) mod wire {
 pub struct SiteReadings {
     pub procurement: SiteProcurementReading,
     pub bills: SiteBillsReading,
+    /// What it did with its money (ADR463).
+    pub money_use: Vec<MoneyUseReading>,
     company: Option<[u8; 32]>,
 }
 
@@ -123,6 +132,23 @@ enum Subject {
     Household,
     /// Which counties keep one set of books.
     Counties,
+    /// How everybody on Earth spent the period.
+    Everybody,
+    /// How the people of one county did.
+    CountyDay,
+    /// What brought people to the movement.
+    CameOver,
+    /// What the hours of every place, company and workplace got in money.
+    Prices,
+}
+
+/// The key of a county's page of hours.
+fn page_of(county: CountyGeoid) -> Key {
+    let mut key = [0; 32];
+    for (place, letter) in key.iter_mut().zip(county.as_str().bytes()) {
+        *place = letter;
+    }
+    (Subject::CountyDay, key)
 }
 
 type Key = (Subject, [u8; 32]);
@@ -199,6 +225,25 @@ impl FrameEvidence<'_> {
         }
     }
 
+    pub fn site_money_use_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        site: SiteId,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Vec<MoneyUseReading>> {
+        match self {
+            Self::Cursor(cursor) => {
+                cursor.site_money_use_for_frame(campaign, tick, site, foundation, tick_hash)
+            }
+            Self::Saved(saved) => Ok(saved
+                .of(campaign, tick, foundation, tick_hash)?
+                .site(site)?
+                .money_use),
+        }
+    }
+
     pub fn all_bills_for_frame(
         self,
         campaign: CampaignId,
@@ -267,6 +312,43 @@ impl FrameEvidence<'_> {
                 .household(household),
         }
     }
+
+    /// `None` where the view was saved without the hours.
+    pub fn county_day_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        county: CountyGeoid,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Option<PlaceDay>> {
+        match self {
+            Self::Cursor(cursor) => cursor
+                .county_day_for_frame(campaign, tick, county, foundation, tick_hash)
+                .map(Some),
+            Self::Saved(saved) => saved
+                .of(campaign, tick, foundation, tick_hash)?
+                .county_day(county),
+        }
+    }
+
+    /// What brought each group's people to the movement; `None` where the turn's memory of it is gone.
+    pub(super) fn came_over_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Option<EveryGroup>> {
+        match self {
+            Self::Cursor(cursor) => {
+                let (admission, close) =
+                    cursor.displayed_frame(campaign, tick, foundation, tick_hash)?;
+                Ok(came_over::read(close.frame(&admission).register))
+            }
+            Self::Saved(saved) => saved.of(campaign, tick, foundation, tick_hash)?.came_over(),
+        }
+    }
 }
 
 /// The committed period the readings are of.
@@ -325,6 +407,11 @@ pub(super) struct FrameReadings {
     households: Vec<(FinalDemandPrincipalId, HouseholdPeriodReport)>,
     /// `None` where the campaign counts no groups of counties.
     counties: Option<Counties>,
+    /// `None` where the campaign counts nobody's hours, or counts them wrong. A page of the hours reads the save itself
+    /// then, which says why there are none.
+    hours: Option<Hours>,
+    /// `None` where the turn's memory of it is gone.
+    came_over: Option<EveryGroup>,
 }
 
 impl FrameReadings {
@@ -344,6 +431,20 @@ impl FrameReadings {
         }
         if let Some(counties) = &self.counties {
             records.add((Subject::Counties, [0; 32]), counties)?;
+        }
+        if let Some(hours) = &self.hours {
+            let places = Places::of(&hours.everybody).ok_or_else(malformed)?;
+            records.add((Subject::Everybody, [0; 32]), &places)?;
+            if let Some(prices) = &hours.everybody.prices {
+                records.add((Subject::Prices, [0; 32]), &Work::from(prices))?;
+            }
+            for (county, day) in &hours.counties {
+                records.add(page_of(*county), &Page::of(day).ok_or_else(malformed)?)?;
+            }
+        }
+        if let Some(groups) = &self.came_over {
+            let groups = Remembered::from(groups);
+            records.add((Subject::CameOver, [0; 32]), &groups)?;
         }
         Ok(())
     }
@@ -414,6 +515,7 @@ pub(super) fn readings(
     let roster = founding.companies.unwrap_or_default();
     let mut procurement = site_procurement::readings(opening, close, |_| true)?;
     let (all, mut owed) = bills::readings(opening, close)?;
+    let mut used = money_use::readings(close)?;
     let mut sites = BTreeMap::new();
     for row in &opening.sites {
         let site = row.site_id;
@@ -426,6 +528,7 @@ pub(super) fn readings(
             SiteReadings {
                 procurement: procurement.remove(&site).unwrap_or_default(),
                 bills: owed.remove(&site).unwrap_or_default(),
+                money_use: used.remove(&site).unwrap_or_default(),
                 company,
             },
         );
@@ -452,6 +555,8 @@ pub(super) fn readings(
             Err(ObserverEconomyError::ScenarioMismatch) => None,
             Err(refusal) => return Err(refusal),
         },
+        hours: hours::hours_of(capture, &close, close.identity.resolve_tick(), |_| true).ok(),
+        came_over: came_over::read(close.register),
     })
 }
 
@@ -555,11 +660,11 @@ impl SavedReadings {
 
     /// The company's investment decision in the period.
     /// # Errors
-    /// Refuses a company without one and a damaged file.
+    /// Refuses a period whose companies rank nothing (ADR463) or that holds no such company, and a damaged file.
     pub fn company_decision(&self, company: CompanyId) -> Result<CompanyDecisionReport> {
         self.read::<Decision>((Subject::Company, company.as_bytes()))?
             .map(|decision| decision.report(self.frame, company))
-            .ok_or(ObserverEconomyError::CompanyDecisionAbsent)
+            .ok_or(ObserverEconomyError::CompanyPortfoliosNotCaptured)
     }
 
     /// The decision of the company that owns a business; `None` where no company does.
@@ -591,6 +696,43 @@ impl SavedReadings {
     pub fn county_books(&self) -> Result<Option<CountyBooks>> {
         self.read::<Counties>((Subject::Counties, [0; 32]))?
             .map(|counties| counties.books().ok_or(ObserverEconomyError::SavedView))
+            .transpose()
+    }
+}
+
+impl SavedReadings {
+    /// How the people of a county spent the period, with everybody's day beside it; `None` where the view was saved
+    /// without the hours.
+    /// # Errors
+    /// Refuses a county whose hours didn't add up, and a damaged file.
+    pub fn county_day(&self, county: CountyGeoid) -> Result<Option<PlaceDay>> {
+        let Some(places) = self.read::<Places>((Subject::Everybody, [0; 32]))? else {
+            return Ok(None);
+        };
+        let page = self.read::<Page>(page_of(county))?;
+        let day = page.map(|page| page.day().ok_or(ObserverEconomyError::SavedView));
+        let prices = self
+            .read::<Work>((Subject::Prices, [0; 32]))?
+            .map(|work| work.prices().ok_or(ObserverEconomyError::SavedView))
+            .transpose()?;
+        let mut hours = Hours {
+            everybody: places.everybody().with_prices(prices),
+            counties: BTreeMap::new(),
+        };
+        if let Some(day) = day {
+            hours.counties.insert(county, day?);
+        }
+        hours.of(county).map(Some)
+    }
+}
+
+impl SavedReadings {
+    /// What brought each group's people to the movement; `None` where the turn's memory of it was gone.
+    /// # Errors
+    /// Refuses a damaged file.
+    pub(crate) fn came_over(&self) -> Result<Option<EveryGroup>> {
+        self.read::<Remembered>((Subject::CameOver, [0; 32]))?
+            .map(|saved| saved.groups().ok_or(ObserverEconomyError::SavedView))
             .transpose()
     }
 }
@@ -727,26 +869,10 @@ impl SavedCompany {
 #[derive(Serialize, Deserialize)]
 struct Decision {
     label: String,
-    encounter: u32,
-    selected: String,
-    ticket: u64,
-    history: Vec<i128>,
+    /// The least rate of profit the company's script asked for, in millionths a period.
+    least_rate_ppm: u64,
     treasury: i128,
     processes: Vec<MeasuredProcess>,
-    original_weights: [u16; 4],
-    weights: [u16; 4],
-    feasible: [bool; 4],
-    condition: Condition,
-    plans: [Vec<Plan>; 4],
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-enum Condition {
-    Loss,
-    Replacement,
-    Spare,
-    UnmetDemand,
-    NoMatchingRow,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -756,19 +882,8 @@ struct MeasuredProcess {
     process: [u8; 32],
     /// Produced, capacity, unmet accepted, used service, replacement and expansion.
     quantities: [u64; 6],
-    /// Unit price, free cash and the budget from earnings.
-    micros: [i128; 3],
-}
-
-#[derive(Serialize, Deserialize)]
-struct Plan {
-    #[serde(with = "wire::site")]
-    site: SiteId,
-    process: [u8; 32],
-    replacement: u64,
-    expansion: u64,
-    #[serde(with = "wire::micros")]
-    funding: Currency,
+    /// Unit price, free cash, the budget from earnings, income and the money tied up.
+    micros: [i128; 5],
 }
 
 impl From<CompanyDecisionReport> for Decision {
@@ -776,10 +891,7 @@ impl From<CompanyDecisionReport> for Decision {
         let evidence = report.evidence;
         Self {
             label: report.company_label,
-            encounter: report.encounter_ordinal,
-            selected: report.selected_outcome,
-            ticket: report.draw_ticket,
-            history: evidence.history.iter().map(|x| x.micro_units()).collect(),
+            least_rate_ppm: report.least_rate_ppm,
             treasury: evidence.treasury_available.micro_units(),
             processes: evidence
                 .processes
@@ -795,32 +907,16 @@ impl From<CompanyDecisionReport> for Decision {
                         row.replacement,
                         row.expansion,
                     ],
-                    micros: [row.unit_price, row.free_cash, row.earnings_budget]
-                        .map(Currency::micro_units),
+                    micros: [
+                        row.unit_price,
+                        row.free_cash,
+                        row.earnings_budget,
+                        row.income,
+                        row.capital,
+                    ]
+                    .map(Currency::micro_units),
                 })
                 .collect(),
-            original_weights: evidence.original_weights,
-            weights: evidence.weights,
-            feasible: evidence.feasible,
-            condition: match evidence.condition {
-                CompanyCondition::Loss => Condition::Loss,
-                CompanyCondition::Replacement => Condition::Replacement,
-                CompanyCondition::Spare => Condition::Spare,
-                CompanyCondition::UnmetDemand => Condition::UnmetDemand,
-                CompanyCondition::NoMatchingRow => Condition::NoMatchingRow,
-            },
-            plans: evidence.plans.map(|plans| {
-                plans
-                    .into_iter()
-                    .map(|plan| Plan {
-                        site: plan.site,
-                        process: plan.process.as_bytes(),
-                        replacement: plan.replacement,
-                        expansion: plan.expansion,
-                        funding: plan.funding,
-                    })
-                    .collect()
-            }),
         }
     }
 }
@@ -832,37 +928,17 @@ impl Decision {
             foundation_sha256: frame.foundation,
             tick_content_hash: frame.tick_hash,
             company_label: self.label,
-            encounter_ordinal: self.encounter,
-            selected_outcome: self.selected,
-            draw_ticket: self.ticket,
             evidence: CompanyPortfolioEvidence {
                 company,
                 period: frame.period,
-                history: self
-                    .history
-                    .into_iter()
-                    .map(Currency::from_micro_units)
-                    .collect(),
                 treasury_available: Currency::from_micro_units(self.treasury),
                 processes: self
                     .processes
                     .into_iter()
                     .map(MeasuredProcess::evidence)
                     .collect(),
-                original_weights: self.original_weights,
-                weights: self.weights,
-                feasible: self.feasible,
-                condition: match self.condition {
-                    Condition::Loss => CompanyCondition::Loss,
-                    Condition::Replacement => CompanyCondition::Replacement,
-                    Condition::Spare => CompanyCondition::Spare,
-                    Condition::UnmetDemand => CompanyCondition::UnmetDemand,
-                    Condition::NoMatchingRow => CompanyCondition::NoMatchingRow,
-                },
-                plans: self
-                    .plans
-                    .map(|plans| plans.into_iter().map(Plan::evidence).collect()),
             },
+            least_rate_ppm: self.least_rate_ppm,
         }
     }
 }
@@ -871,7 +947,8 @@ impl MeasuredProcess {
     fn evidence(self) -> CompanyProcessEvidence {
         let [produced_batches, capacity_batches, unmet_accepted_units, used_service_batches, replacement, expansion] =
             self.quantities;
-        let [unit_price, free_cash, earnings_budget] = self.micros.map(Currency::from_micro_units);
+        let [unit_price, free_cash, earnings_budget, income, capital] =
+            self.micros.map(Currency::from_micro_units);
         CompanyProcessEvidence {
             site: self.site,
             process: ProcessId::from_bytes(self.process),
@@ -884,18 +961,8 @@ impl MeasuredProcess {
             unit_price,
             free_cash,
             earnings_budget,
-        }
-    }
-}
-
-impl Plan {
-    fn evidence(self) -> CompanyProcessPlan {
-        CompanyProcessPlan {
-            site: self.site,
-            process: ProcessId::from_bytes(self.process),
-            replacement: self.replacement,
-            expansion: self.expansion,
-            funding: self.funding,
+            income,
+            capital,
         }
     }
 }

@@ -4,7 +4,7 @@
 //! schema version, and `tests.rs` holds the walker to every version the circuit
 //! decodes, so a wire bump cannot leave this walker behind.
 use super::{StorageError, MAX_BYTES};
-use crate::state_storage::{debt, layout, tail};
+use crate::state_storage::{debt, layout, market, tail};
 use babylon_material_circuit::{
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION as BILLS,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as BILLS_TECHNIQUES,
@@ -28,11 +28,11 @@ const COUNTY_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.county-revi
 const PAY_FIGHT_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.pf\0";
 /// The domain of the pay fight's frame: the book and the next period's orders.
 const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-fight.v1\0";
-/// A register with the class layer's ledger (PER-412).
+/// A version 11 register with class memory (PER-412, ADR425).
 const CLASS_HOURS_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.ch\0";
-/// The domain of the class layer's ledger frame: the book, the purses and the windows.
-const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v1\0";
-/// The domain of the reference that stands for the ledger's frame in a register's stored form.
+/// The v2 frame holds household group and workplace memory.
+const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v3\0";
+/// The stored form names the class-hours frame by its length and SHA-256.
 const CLASS_HOURS_REFERENCE_DOMAIN: &[u8] =
     babylon_tick::material_world::CLASS_HOURS_REFERENCE_DOMAIN;
 const STATE_DOMAIN: &[u8] = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
@@ -40,6 +40,9 @@ const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHE
 /// The first version of a state with public debt books (ADR362).
 const FIRST_WITH_BOOKS: u16 =
     babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION;
+/// What a share market adds to the version of a state.
+const MARKET_ADDS: u16 =
+    babylon_material_circuit::MATERIAL_CIRCUIT_SHARE_MARKET_STATE_SCHEMA_VERSIONS;
 #[derive(Clone, Debug)]
 pub(super) struct Section {
     pub id: u16,
@@ -237,6 +240,10 @@ impl StateParser<'_> {
             billed,
             techniques,
             books,
+            sizes,
+            rooms,
+            years,
+            market,
         } = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
@@ -276,6 +283,20 @@ impl StateParser<'_> {
             debt::walk(&mut self.cursor)?;
             self.record(debt::SECTION, start, None);
         }
+        if sizes {
+            self.rows(layout::SIZES)?;
+        }
+        if rooms {
+            self.rows(layout::ROOMS)?;
+        }
+        if years {
+            self.rows(layout::YEARS)?;
+        }
+        if market {
+            let start = self.cursor.pos;
+            market::walk(&mut self.cursor)?;
+            self.record(market::SECTION, start, None);
+        }
         self.cursor.done()
     }
 }
@@ -294,9 +315,27 @@ pub(super) struct Carried {
     pub billed: bool,
     /// The rows of the processes' techniques, of the industries' frontiers and of the processes' grounds.
     pub techniques: bool,
-    /// The public debt books (ADR362), the state's last tail.
+    /// The public debt books (ADR362), after the rows.
     pub books: bool,
+    /// The machines the businesses mean to have (ADR463), after the books.
+    pub sizes: bool,
+    /// The rooms of the processes that have begun a site (D261230-a-new-site-takes-time), after the sizes.
+    pub rooms: bool,
+    /// The last year's plans of the processes a machine is reckoned over a year for
+    /// (D261230-a-machine-is-reckoned-over-a-year), after the rooms.
+    pub years: bool,
+    /// The share market (D261225-every-company-has-a-share-price), the state's last tail.
+    pub market: bool,
 }
+
+/// The last version of a state with public debt books and without the sizes the businesses mean to have (ADR463).
+const LAST_WITH_BOOKS: u16 = LIFECYCLE_BILLS_TECHNIQUES + 12;
+/// What a version with the sizes adds to the same version without them.
+const WITH_SIZES: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_SIZES_STATE_SCHEMA_VERSIONS;
+/// What a version with the sizes and the rooms adds to the same version without them.
+const WITH_ROOMS: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_ROOMS_STATE_SCHEMA_VERSIONS;
+/// What a version with the sizes, the rooms and the last year's plans adds to the same version without them.
+const WITH_YEARS: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_YEARS_STATE_SCHEMA_VERSIONS;
 
 /// The versions without public debt books, in rising order. The circuit numbers their versions with the books in
 /// this order, from `MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION` on (ADR362): 22 becomes 35, and 34
@@ -327,9 +366,25 @@ const _: () = {
 };
 
 /// What a state of this version carries: the lifecycle section, the public programs' tail, the bills, the rows of
-/// the processes' techniques and the public debt books. A version the circuit does not write is refused.
+/// the processes' techniques, the public debt books, the sizes the businesses mean to have, the rooms
+/// of their sites, their last year's plans and the share market. A version the circuit
+/// does not write is refused.
 pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
     let version = u16::try_from(version).map_err(|_| StorageError::Version)?;
+    let (version, market) = version
+        .checked_sub(MARKET_ADDS)
+        .map_or((version, false), |without| (without, true));
+    // A version past the last with books is one of the versions before it, with the sizes (ADR463).
+    // One past the last of those has the rooms as well, and one past the last with the rooms the plans.
+    let (version, sizes, rooms, years) = if version > LAST_WITH_BOOKS + WITH_ROOMS {
+        (version - WITH_YEARS, true, true, true)
+    } else if version > LAST_WITH_BOOKS + WITH_SIZES {
+        (version - WITH_ROOMS, true, true, false)
+    } else if version > LAST_WITH_BOOKS {
+        (version - WITH_SIZES, true, false, false)
+    } else {
+        (version, false, false, false)
+    };
     // A version from the first with books on is the version without them at the same place in the order.
     let (without_books, books) = match version.checked_sub(FIRST_WITH_BOOKS) {
         Some(at) => (
@@ -361,6 +416,10 @@ pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
         billed,
         techniques,
         books,
+        sizes,
+        rooms,
+        years,
+        market,
     })
 }
 /// The complete v24 lifecycle extension owns its declared byte length. A truncated row
@@ -369,13 +428,34 @@ fn lifecycle_section(outer: &mut Cursor<'_>) -> Result<(), StorageError> {
     let size = outer.number(4)?;
     let mut body = Cursor::new(outer.take(size)?);
     body.take(5 * 4)?; // Birth and four death rates
-    if body.tag(&[0, 1])? == 1 {
+
+    // One bit each: the purchase periods, the places whose workforce follows their people, and the accounts with
+    // births and deaths of their own.
+    let says = body.tag(&[0, 1, 2, 3, 4, 5, 6, 7])?;
+    if says & 1 != 0 {
         body.take(8)?;
     }
-    let count = body.number(4)?;
-    if count == 0 || count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
-        return Err(StorageError::Count);
+    let some = |body: &mut Cursor<'_>| {
+        let count = body.number(4)?;
+        if count == 0 || count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
+            return Err(StorageError::Count);
+        }
+        Ok(count)
+    };
+    if says & 2 != 0 {
+        // Place, its opening workforce and adults.
+        let places = some(&mut body)?;
+        body.take(places * (6 + 2 * 8))?;
+        // Principal, place, workforce and adults, and both before the last close.
+        let accounts = some(&mut body)?;
+        body.take(accounts * (32 + 6 + 4 * 8))?;
     }
+    if says & 4 != 0 {
+        // Principal, birth and four death rates.
+        let accounts = some(&mut body)?;
+        body.take(accounts * (32 + 5 * 4))?;
+    }
+    let count = some(&mut body)?;
     for _ in 0..count {
         // Principal, current and prior ages, prior households, five rate carries,
         // and the three original age-band populations.
@@ -404,8 +484,8 @@ fn offer(c: &mut Cursor<'_>) -> Result<(), StorageError> {
 /// its domain leads the next frame, then the county review frame; in version 10 the company and the
 /// county review frames each when its domain leads the next frame, then the pay fight's frame; in
 /// version 11 the company, the county review and the pay fight's frames each when its domain leads the
-/// next frame, then the class layer's ledger frame, or in a stored form its reference. Answers where the
-/// ledger's frame (or its reference) starts, its eight-byte length first, in version 11.
+/// next frame, then the class-hours frame or its stored reference. For version 11, return the start
+/// of that frame or reference, including its eight-byte length prefix.
 fn trailing_frames(
     register: &mut Cursor<'_>,
     version: usize,
@@ -461,6 +541,17 @@ fn trailing_frames(
         Err(StorageError::Framing)
     }
 }
+/// City PD's tag selects the plain register, the State tree or the tree with
+/// detention. Tags 4 through 6 append funded and normal hours to the same
+/// bodies. The tick decoder validates the contents against the campaign.
+fn city_pd_frame(frame: &[u8]) -> Result<(), StorageError> {
+    match frame {
+        [0] | [1..=3, ..] => Ok(()),
+        [4..=6, body @ ..] if body.len() > 2 * size_of::<u64>() => Ok(()),
+        _ => Err(StorageError::Framing),
+    }
+}
+
 pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     if bytes.len() > MAX_BYTES {
         return Err(StorageError::Bounds);
@@ -527,11 +618,7 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     let start = register.pos;
     let size = register.number(8)?;
     let frame = register.take(size)?;
-    // City PD's frame: 0 absent, 1 present, 2 present with the State's tree (ADR344 R3), 3 with the
-    // tree and the detention record (ADR344 R1).
-    if !matches!(frame.first(), Some(0..=3)) || (frame[0] == 0 && frame.len() != 1) {
-        return Err(StorageError::Framing);
-    }
+    city_pd_frame(frame)?;
     let class_hours = trailing_frames(&mut register, version)?;
     register.done()?;
     parser.sections.push(Section {
@@ -540,7 +627,7 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
         end: class_hours.unwrap_or(register.pos),
         count: None,
     });
-    // The class layer's ledger frame is its own section, which a period stores by reference (PER-412).
+    // Section 80 stores the class-hours frame by reference (PER-412).
     if let Some(class_hours) = class_hours {
         parser.sections.push(Section {
             id: layout::CLASS_HOURS_SECTION,
@@ -556,30 +643,66 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
 mod lifecycle_tests {
     use super::{Cursor, StateParser, StorageError, STATE_DOMAIN};
 
-    #[test]
-    fn lifecycle_storage_requires_the_whole_dated_cohort_frame() {
+    /// A section with one household and one dated cohort, and the offset of its count of cohorts. `beside` is what the
+    /// book says beside its positions: its byte, then the rows that byte names.
+    fn section(beside: &[u8]) -> (Vec<u8>, usize) {
         let mut body = vec![0; 5 * 4];
-        body.push(1);
-        body.extend_from_slice(&2_u64.to_be_bytes());
+        body.extend_from_slice(beside);
         body.extend_from_slice(&1_u32.to_be_bytes());
         body.extend_from_slice(&[0; 32 + 2 * 32 + 8 + 5 * 4 + 3 * 8]);
         let group_offset = body.len();
         body.extend_from_slice(&1_u16.to_be_bytes());
         body.extend_from_slice(&846_u64.to_be_bytes());
         body.extend_from_slice(&67_u64.to_be_bytes());
-        let size = u32::try_from(body.len()).expect("one small household");
-        let frame =
-            |declared: u32, b: &[u8]| [declared.to_be_bytes().as_slice(), b, &[0xaa; 8]].concat();
-        let valid = frame(size, &body);
+        (body, group_offset)
+    }
+
+    /// The section with its declared length, and the first bytes of the next one.
+    fn frame(declared: usize, body: &[u8]) -> Vec<u8> {
+        let declared = u32::try_from(declared).expect("one small household");
+        [declared.to_be_bytes().as_slice(), body, &[0xaa; 8]].concat()
+    }
+
+    fn walks_whole(body: &[u8]) {
+        let valid = frame(body.len(), body);
         let mut cursor = Cursor::new(&valid);
         super::lifecycle_section(&mut cursor).expect("one full household, one dated cohort");
         assert_eq!(cursor.take(8).expect("next section"), &[0xaa; 8]);
-        for bad in [frame(size - 1, &body), frame(size + 1, &body)] {
-            assert!(super::lifecycle_section(&mut Cursor::new(&bad)).is_err());
+        for declared in [body.len() - 1, body.len() + 1] {
+            assert!(super::lifecycle_section(&mut Cursor::new(&frame(declared, body))).is_err());
         }
+    }
+
+    #[test]
+    fn lifecycle_storage_requires_the_whole_dated_cohort_frame() {
+        let (mut body, group_offset) = section(&[&[1_u8][..], &2_u64.to_be_bytes()].concat());
+        walks_whole(&body);
         body[group_offset..group_offset + 2].copy_from_slice(&846_u16.to_be_bytes());
         assert!(matches!(
-            super::lifecycle_section(&mut Cursor::new(&frame(size, &body))),
+            super::lifecycle_section(&mut Cursor::new(&frame(body.len(), &body))),
+            Err(StorageError::Count)
+        ));
+    }
+
+    /// ADR476 and ADR475: two places and three accounts whose workforce follows their people, and two accounts with
+    /// births and deaths of their own, with the purchase periods and without them. A byte that names no row is refused.
+    #[test]
+    fn lifecycle_storage_walks_the_places_and_the_rates_beside_the_positions() {
+        let periods = 2_u64.to_be_bytes();
+        let rows = |count: u32, width: usize| {
+            let count_bytes = count.to_be_bytes().to_vec();
+            let all = usize::try_from(count).expect("a few rows") * width;
+            [count_bytes, vec![7; all]].concat()
+        };
+        let workforce = [rows(2, 22), rows(3, 70)].concat();
+        walks_whole(&section(&[&[2_u8][..], &workforce].concat()).0);
+        walks_whole(&section(&[&[3_u8][..], &periods, &workforce].concat()).0);
+        let own_rates = rows(2, 52);
+        walks_whole(&section(&[&[4_u8][..], &own_rates].concat()).0);
+        walks_whole(&section(&[&[7_u8][..], &periods, &workforce, &own_rates].concat()).0);
+        let nobody = section(&[&[2_u8][..], &rows(2, 22), &rows(0, 70)].concat()).0;
+        assert!(matches!(
+            super::lifecycle_section(&mut Cursor::new(&frame(nobody.len(), &nobody))),
             Err(StorageError::Count)
         ));
     }
@@ -618,6 +741,25 @@ mod trailing_frame_tests {
         trailing_frames, Cursor, StorageError, CLASS_HOURS_FRAME_DOMAIN,
         CLASS_HOURS_REFERENCE_DOMAIN, COUNTY_FRAME_DOMAIN, PAY_FIGHT_FRAME_DOMAIN,
     };
+
+    #[test]
+    fn city_pd_office_hours_follow_each_present_frame() {
+        assert!(super::city_pd_frame(&[0]).is_ok());
+        assert!(super::city_pd_frame(&[0, 0]).is_err());
+        assert!(super::city_pd_frame(&[]).is_err());
+        for tag in 1..=3 {
+            let mut body = vec![tag, 1];
+            assert!(super::city_pd_frame(&body).is_ok());
+            body[0] += 3;
+            body.extend_from_slice(&24_u64.to_be_bytes());
+            body.extend_from_slice(&40_u64.to_be_bytes());
+            assert!(super::city_pd_frame(&body).is_ok());
+            assert!(super::city_pd_frame(&body[..body.len() - 1]).is_err());
+        }
+        for tag in 7..=u8::MAX {
+            assert!(super::city_pd_frame(&[tag; 18]).is_err());
+        }
+    }
 
     fn framed(body: &[u8]) -> Vec<u8> {
         let mut bytes = u64::try_from(body.len())
@@ -717,8 +859,7 @@ mod trailing_frame_tests {
         assert!(walk(10, &[pay_fight(), class_hours()].concat()).is_err());
     }
 
-    /// The walk names where the ledger's frame starts, its length first, wherever the others lead it; a
-    /// stored form's reference stands in the same place.
+    /// The class-hours frame and its stored reference start at the same offset, length first.
     #[test]
     fn the_walk_names_where_the_ledger_or_its_reference_starts() {
         let reference = framed(&[CLASS_HOURS_REFERENCE_DOMAIN, &[0; 40]].concat());

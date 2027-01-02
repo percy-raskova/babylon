@@ -18,7 +18,7 @@ const fn made_up(worked: u64, worth: u64, lost: f32) -> ImperialRent {
     ImperialRent {
         worked,
         worth,
-        brightest: 220,
+        bright: 1.0 - lost,
         lost,
     }
 }

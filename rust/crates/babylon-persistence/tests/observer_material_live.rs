@@ -23,6 +23,9 @@ mod labor_storage_sql;
 #[path = "observer_material_live/money_journal.rs"]
 mod money_journal;
 
+#[path = "observer_material_live/owed_records.rs"]
+mod owed_records;
+
 #[path = "observer_material_live/projection_recovery.rs"]
 mod projection_recovery;
 
@@ -31,6 +34,9 @@ mod recorded_labor;
 
 #[path = "observer_material_live/payment_flows.rs"]
 mod payment_flows;
+
+#[path = "observer_material_live/share_prices.rs"]
+mod share_prices;
 
 #[path = "observer_material_live/site_accounting_sql.rs"]
 mod site_accounting_sql;

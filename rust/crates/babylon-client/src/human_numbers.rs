@@ -16,7 +16,8 @@ pub(crate) fn grouped(value: u128) -> String {
 const MICROS_PER_UNIT: u128 = 1_000_000;
 
 /// Display common-currency micros for reading, rounded half away from zero, grouped and signed: a small amount to
-/// the cent, one of a thousand or more in whole units, and past a million in millions or billions to one decimal.
+/// the cent, one of a thousand or more in whole units, and past a million in millions, billions or trillions to one
+/// decimal.
 /// Under ten cents it keeps two figures that say something, so a price of a fraction of a cent is not nothing. The
 /// amount itself stays exact where it is kept. A negative sum that rounds to nothing carries no sign.
 pub(crate) fn money(micros: i128) -> String {
@@ -61,29 +62,53 @@ pub(crate) fn currency_to_dollar(micros: i128) -> String {
     format!("{sign}${}", grouped(units))
 }
 
-/// Display common-currency micros for a glance: whole units under a million, and past it millions or billions to
-/// one decimal place, rounded half away from zero.
+/// Display common-currency micros for a glance: whole units under a million, and past it millions, billions or
+/// trillions to one decimal place, rounded half away from zero.
 pub(crate) fn currency_at_a_glance(micros: i128) -> String {
-    const UNIT: u128 = 1_000_000;
-    let amount = micros.unsigned_abs();
-    // Past the million, a sum that would round up to a thousand of them is already told in billions.
-    let (scale, word) = if amount >= 999_950_000 * UNIT {
-        (1_000_000_000 * UNIT, "billion")
-    } else if amount >= 1_000_000 * UNIT {
-        (1_000_000 * UNIT, "million")
+    let sign = if micros < 0 { "-" } else { "" };
+    past_a_million(micros.unsigned_abs())
+        .map_or_else(|| currency_to_dollar(micros), |sum| format!("{sign}${sum}"))
+}
+
+/// A sum of payments, which is never below zero, as [`currency_at_a_glance`] tells one.
+pub(crate) fn payments_at_a_glance(micros: u128) -> String {
+    currency_at_a_glance(i128::try_from(micros).unwrap_or(i128::MAX))
+}
+
+/// So many people, in words: "1 person", "2,410 people".
+pub(crate) fn people(count: u64) -> String {
+    let noun = if count == 1 { "person" } else { "people" };
+    format!("{} {noun}", grouped(count.into()))
+}
+
+/// Display micro-hours for a glance, rounded as [`currency_at_a_glance`] rounds a sum.
+pub(crate) fn hours_at_a_glance(micro_hours: u128) -> String {
+    let hours = past_a_million(micro_hours).unwrap_or_else(|| micro_hours_to_hour(micro_hours));
+    format!("{hours} hours")
+}
+
+/// An amount in micros of its unit, in millions, billions or trillions to one decimal place. None under a million.
+fn past_a_million(amount: u128) -> Option<String> {
+    const MILLION: u128 = 1_000_000 * 1_000_000;
+    // A sum that would round up to a thousand of one word is already told in the next.
+    let (scale, word) = if amount >= 999_950 * MILLION {
+        (1_000_000 * MILLION, "trillion")
+    } else if amount >= 999_950_000_000_000 {
+        (1_000 * MILLION, "billion")
+    } else if amount >= MILLION {
+        (MILLION, "million")
     } else {
-        return currency_to_dollar(micros);
+        return None;
     };
     let tenth = scale / 10;
     // A u128 divided by 10^11 at least, plus one, cannot overflow.
     let tenths = amount / tenth + u128::from(amount % tenth >= tenth / 2);
-    let sign = if micros < 0 { "-" } else { "" };
     let (whole, part) = (grouped(tenths / 10), tenths % 10);
-    if part == 0 {
-        format!("{sign}${whole} {word}")
+    Some(if part == 0 {
+        format!("{whole} {word}")
     } else {
-        format!("{sign}${whole}.{part} {word}")
-    }
+        format!("{whole}.{part} {word}")
+    })
 }
 
 /// Micro-hours as an exact decimal of hours, trailing zeros dropped, the whole hours grouped:
@@ -123,8 +148,13 @@ mod tests {
         assert_eq!(money(91_102_923_453_438), "$91.1 million");
         assert_eq!(money(-2_500_000_000_000_000), "-$2.5 billion");
         assert_eq!(money(0), "$0.00");
+        assert_eq!(
+            hours_at_a_glance(592_300_000_000_000_000),
+            "592.3 billion hours"
+        );
+        assert_eq!(hours_at_a_glance(1_234_000_000), "1,234 hours");
         assert_eq!(money(-5_000), "-$0.005");
-        let widest = "$170,141,183,460,469,231,731,687.3 billion";
+        let widest = "$170,141,183,460,469,231,731.7 trillion";
         assert_eq!(money(i128::MAX), widest);
         assert_eq!(money(i128::MIN), format!("-{widest}"));
     }
@@ -158,7 +188,23 @@ mod tests {
         assert_eq!(currency_at_a_glance(999_949_999_999_999), "$999.9 million");
         assert_eq!(currency_at_a_glance(999_950_000_000_000), "$1 billion");
         assert_eq!(currency_at_a_glance(-1_250_000_000_000), "-$1.3 million");
-        assert!(currency_at_a_glance(i128::MIN).ends_with(" billion"));
+        assert_eq!(
+            currency_at_a_glance(999_949_999_999_999_999),
+            "$999.9 billion"
+        );
+        assert_eq!(
+            currency_at_a_glance(2_569_400_000_000_000_000),
+            "$2.6 trillion"
+        );
+        assert_eq!(payments_at_a_glance(999_950_000_000_000_000), "$1 trillion");
+        assert!(payments_at_a_glance(u128::MAX).ends_with(" trillion"));
+    }
+
+    #[test]
+    fn one_person_is_not_people() {
+        assert_eq!(people(1), "1 person");
+        assert_eq!(people(0), "0 people");
+        assert_eq!(people(2_410), "2,410 people");
     }
 
     #[test]

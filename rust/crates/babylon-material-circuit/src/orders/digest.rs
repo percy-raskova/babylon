@@ -1,6 +1,6 @@
 //! The orders' own digest: SHA-256 over canonical bytes. Designed: the domain and the layout are ADR323's plan's.
 
-use super::model::{AboveRollsCause, PeriodOrders, StaffingOrderKind};
+use super::model::{AboveRollsCause, OffTheJobOrder, PeriodOrders, StaffingOrderKind};
 use super::validate;
 use super::PeriodOrderError;
 use babylon_kernel::content_digest;
@@ -10,6 +10,19 @@ const DOMAIN: &[u8] = b"babylon.period-orders.v1\0";
 fn length(bytes: &mut Vec<u8>, count: usize) -> Result<(), PeriodOrderError> {
     let count = u32::try_from(count).map_err(|_| PeriodOrderError::Arithmetic)?;
     bytes.extend_from_slice(&count.to_be_bytes());
+    Ok(())
+}
+
+/// The people organizations feed off the job, in the orders' own order.
+fn off_the_job(bytes: &mut Vec<u8>, orders: &[OffTheJobOrder]) -> Result<(), PeriodOrderError> {
+    length(bytes, orders.len())?;
+    for row in orders {
+        bytes.extend_from_slice(&row.organization.as_bytes());
+        bytes.extend_from_slice(&row.person);
+        bytes.extend_from_slice(&row.member_id.as_bytes());
+        bytes.extend_from_slice(&row.hours.to_be_bytes());
+        bytes.extend_from_slice(&row.keep.micro_units().to_be_bytes());
+    }
     Ok(())
 }
 
@@ -76,7 +89,8 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
     // Written only where an organization pays an account that is not a household's, or a member share is
     // ordered (ADR348), so the digest of orders without either is the one before they existed. The member shares'
     // lists follow the payments' count, which a frame with shares writes even when it is nothing.
-    let grown = !orders.common_harvests.is_empty();
+    let fed = !orders.off_the_job.is_empty();
+    let grown = fed || !orders.common_harvests.is_empty();
     let shared = grown || !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
     if !orders.organization_payments.is_empty() || shared {
         length(&mut bytes, orders.organization_payments.len())?;
@@ -103,7 +117,8 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
             bytes.extend_from_slice(&row.share_bps.to_be_bytes());
         }
     }
-    // Written last, and only where common land was harvested (ADR441), for the same reason.
+    // Written next, and only where common land was harvested (ADR441) or a list after it is written, for the same
+    // reason.
     if grown {
         length(&mut bytes, orders.common_harvests.len())?;
         for row in &orders.common_harvests {
@@ -113,6 +128,10 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
             bytes.extend_from_slice(&row.quantity.to_be_bytes());
             bytes.extend_from_slice(&row.hours.to_be_bytes());
         }
+    }
+    // Written after them, and only where an organization feeds somebody off the job (ADR505).
+    if fed {
+        off_the_job(&mut bytes, &orders.off_the_job)?;
     }
     Ok(content_digest::sha256_of(&bytes))
 }

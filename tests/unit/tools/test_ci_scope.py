@@ -66,7 +66,7 @@ def test_release_events_emit_the_complete_database_matrix(tmp_path: Path, event_
         "city_pd_atomic",
         "city_pd_history",
         "city_pd_nonwitness",
-        "money_journal",
+        "money_journal_shipped",
     ]
 
 
@@ -113,7 +113,8 @@ def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
         "city_pd_atomic"
     ]
     assert ci_scope.live_shards([f"{persistence}/src/money_journal/storage.rs"]) == [
-        "money_journal"
+        "money_journal",
+        "money_journal_shipped",
     ]
     assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
     assert ci_scope.live_shards(
@@ -121,10 +122,29 @@ def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
             f"{persistence}/src/money_journal/labor_flows/groups.sql",
             f"{persistence}/tests/observer_material_live/recorded_labor.rs",
         ]
-    ) == ["money_journal"]
+    ) == ["money_journal", "money_journal_shipped"]
     root = Path(__file__).resolve().parents[3]
     for source in ci_scope.LIVE_TEST_SHARDS:
         assert list(root.glob(f"{source.rstrip('/')}*")), source
+
+
+def test_the_split_money_journal_runs_each_of_its_tests_in_one_job() -> None:
+    root = Path(__file__).resolve().parents[3]
+    runner = (root / "tools/run_rust_postgres.sh").read_text()
+    whole, shipped = (
+        runner.split(f"\n    {job})\n", 1)[1].split("\n      ;;", 1)[0]
+        for job in ci_scope.SPLIT_SHARDS["money_journal"]
+    )
+    skipped = re.findall(r"--skip money_journal::(\S+)", whole)
+    assert skipped == re.findall(r"\b(the_shipped_game_\w+)", shipped)
+    source = root / "rust/crates/babylon-persistence/tests/observer_material_live/money_journal.rs"
+    assert skipped == re.findall(
+        r"^fn (the_shipped_game_\w+)\(\)", source.read_text(), re.MULTILINE
+    )
+    assert '"money_journal::$shipped_test"' in shipped
+    assert "--exact" in shipped
+    limits = [re.search(r"run_phase \S+ (\d+)", text) for text in (whole, shipped)]
+    assert [limit and limit.group(1) for limit in limits] == ["1800", "1800"]
 
 
 def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> None:

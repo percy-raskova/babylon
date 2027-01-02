@@ -6,16 +6,22 @@ use super::RuntimeSessionErrorCode;
 use crate::identity::CampaignId;
 use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
-    AbroadPage, BreakCause, CityPdEncounter, Hold, HoldingCount, HoldingPage, HoldingSide,
-    HomeMeasures, LandPage, LandPlace, OrganizerAidCapacity, OrganizerAidFoodPreview,
-    OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution,
-    OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview,
-    OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,
-    OrganizerCollectionPreview, OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery,
-    OrganizerMaterialAidPreview, OrganizerSnapshot, PrisonOrganizing, PrisonRow, PrisonStanding,
-    PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+    AbroadPage, AgentSheet, AskLevel, Barred, BreakCause, Buyers, CityPdEncounter, CompanyThere,
+    ContradictionsPage, HeldMemberAnswer, Hold, HoldingCount, HoldingPage, HoldingSide,
+    HomeMeasures, InvitedThere, LandPage, LandPlace, LocalAgainstPolice, MeetingDone,
+    NationHomesRow, NationJailRow, NationRow, NationSidesRow, NationWorkRow, NationsPage,
+    OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview, OrganizerAidFunding,
+    OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage,
+    OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
+    OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
+    OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
+    OrganizerSnapshot, OwnersCouncilRow, PaidStriker, PeopleThere, PoliceAgainstOrganization,
+    PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage, RegionAbroad, RegionHolder,
+    RegionLoss, RegionStanding, SettlerProgramRow, SheetAct, SheetActor, SheetOption, ShortOfCare,
+    Standing, StrikeLevels, StruckWorkplace, WageWork, WorkplaceWalkout,
     CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
+pub use babylon_tick::strike_reading::{StrikeEnd, Walkout};
 
 pub use babylon_practice_contract::{
     OrganizerHearingDelegation, OrganizerHearingMandate, OrganizerHearingNotice,
@@ -60,7 +66,10 @@ pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;
 use babylon_kernel::clock::CampaignDuration;
 use uuid::Uuid;
 
-pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 24;
+#[path = "organizer_status.rs"]
+mod organizer_status;
+
+pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 30;
 pub const RUNTIME_SESSION_MAX_LINE_BYTES: usize = 1_048_576;
 
 /// A lifecycle incarnation, distinct even when the same campaign is reopened.
@@ -129,7 +138,7 @@ impl RuntimeSessionPreset {
     pub(super) const fn delivery(self) -> Option<MichiganDeliveryPreset> {
         Some(match self {
             Self::NationalWorld | Self::NationalEconomy | Self::NationalWorldClasses => {
-                return None
+                return None;
             }
             Self::OrganizeInWayne => MichiganDeliveryPreset::OrganizeInWayne,
             Self::Standard => MichiganDeliveryPreset::Standard,
@@ -160,6 +169,10 @@ pub enum RuntimeSessionTarget {
     New {
         campaign_id: String,
         preset: RuntimeSessionPreset,
+        /// The number the game's dice are rolled from. Without one the game rolls
+        /// [`crate::michigan_content::FIXED_SEED`], so runs that are compared play the same dice.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seed: Option<i64>,
     },
     Open {
         campaign_id: String,
@@ -327,6 +340,8 @@ pub enum RuntimeSessionResponse {
         /// stays its verdict period (ADR370).
         continued: bool,
         organizer: bool,
+        /// The number the game's dice are rolled from. A new game founded with it rolls the same dice.
+        seed: i64,
         tail: RuntimeSessionTail,
     },
     OrganizerPreview {
@@ -348,6 +363,7 @@ pub enum RuntimeSessionResponse {
     OrganizerStatus {
         request_id: u64,
         scope: RuntimeSessionScope,
+        #[serde(with = "organizer_status")]
         snapshot: Box<OrganizerSnapshot>,
     },
     AdvanceProgress {
@@ -440,7 +456,7 @@ mod selection_tests {
 
 #[test]
 fn advance_progress_current_wire_is_closed_and_versioned() {
-    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 24);
+    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 30);
     assert!(
         serde_json::from_value::<RuntimeSessionTail>(serde_json::json!({
             "resolve_tick": 0, "tick_content_hash": null
@@ -468,7 +484,7 @@ fn advance_progress_current_wire_is_closed_and_versioned() {
 
 #[test]
 fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
-    let request = r#"{"type":"withdraw_organizer","protocol_version":24,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
+    let request = r#"{"type":"withdraw_organizer","protocol_version":30,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current withdrawal wire");
     assert!(matches!(
@@ -504,7 +520,7 @@ fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
 
 #[test]
 fn the_continuation_wire_names_the_final_tail_and_is_closed() {
-    let request = r#"{"type":"continue_campaign","protocol_version":24,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
+    let request = r#"{"type":"continue_campaign","protocol_version":30,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current continuation wire");
     assert!(matches!(
@@ -541,8 +557,37 @@ fn the_continuation_wire_names_the_final_tail_and_is_closed() {
             r#""organizer":true"#,
             r#""continued":true,"organizer":true"#
         ))
+        .is_err(),
+        "Ready names the number the campaign's dice are rolled from"
+    );
+    assert!(
+        serde_json::from_str::<RuntimeSessionResponse>(&ready.replace(
+            r#""organizer":true"#,
+            r#""continued":true,"organizer":true,"seed":319"#
+        ))
         .is_ok()
     );
+}
+
+#[test]
+fn a_new_campaign_names_its_seed_or_leaves_it_out() {
+    let named = r#"{"type":"new","campaign_id":"00000000-0000-0000-0000-000000000001","preset":"national-world","seed":482913}"#;
+    for (wire, expected) in [
+        (named.to_owned(), Some(482_913)),
+        (named.replace(r#","seed":482913"#, ""), None),
+    ] {
+        let target: RuntimeSessionTarget =
+            serde_json::from_str(&wire).expect("the current new-campaign wire");
+        assert!(matches!(
+            &target,
+            RuntimeSessionTarget::New { seed, .. } if *seed == expected
+        ));
+        assert_eq!(
+            serde_json::to_string(&target).expect("the target serializes to JSON"),
+            wire,
+            "a campaign without a named seed says nothing of one"
+        );
+    }
 }
 
 #[cfg(test)]

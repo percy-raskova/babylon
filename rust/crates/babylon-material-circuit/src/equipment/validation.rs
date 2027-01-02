@@ -30,6 +30,7 @@ pub(crate) fn row_limits_content(e: &ProductiveEquipment) -> Result<()> {
         e.installation_inputs.len(),
         e.installation_policies.len(),
         e.investment_policies.len(),
+        e.site_turns.len(),
     ]
     .into_iter()
     .any(|n| n > MAX_MATERIAL_CIRCUIT_ROWS)
@@ -60,6 +61,7 @@ pub(crate) fn canonicalize(e: &mut ProductiveEquipment) {
         .sort_by_key(|r| (r.definition_id, r.good_id, r.unit_id));
     e.installation_policies.sort_by_key(|r| r.process_id);
     e.investment_policies.sort_by_key(|r| r.process_id);
+    e.site_turns.sort_by_key(|r| r.process_id);
 }
 
 fn unique<T, K: Ord>(rows: &[T], key: impl Fn(&T) -> K) -> Result<()> {
@@ -82,6 +84,17 @@ pub(crate) fn validate_content(e: &ProductiveEquipment) -> Result<()> {
     })?;
     unique(&e.installation_policies, |r| r.process_id)?;
     unique(&e.investment_policies, |r| r.process_id)?;
+    unique(&e.site_turns, |r| r.process_id)?;
+    for r in &e.site_turns {
+        // A site is for machines the process may put in.
+        if r.turns > super::site::MAX_SITE_TURNS
+            || e.installation_policies
+                .binary_search_by_key(&r.process_id, |p| p.process_id)
+                .is_err()
+        {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+    }
     for d in &e.definitions {
         if d.batches_per_unit_per_period == 0
             || d.service_batches_per_unit == 0
@@ -331,6 +344,7 @@ mod tests {
             installation_inputs: vec![],
             installation_policies: vec![],
             investment_policies: vec![],
+            site_turns: vec![],
         }
     }
 
@@ -368,6 +382,9 @@ mod tests {
             techniques: vec![],
             frontiers: Vec::new(),
             grounds: Vec::new(),
+            sizes: Vec::new(),
+            rooms: Vec::new(),
+            years: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         assert_eq!(room_for_a_cohort(&position), Ok(()));
@@ -394,6 +411,9 @@ mod tests {
             techniques: vec![],
             frontiers: Vec::new(),
             grounds: Vec::new(),
+            sizes: Vec::new(),
+            rooms: Vec::new(),
+            years: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         position.pending = pending(MAX_MATERIAL_CIRCUIT_ROWS + 1);

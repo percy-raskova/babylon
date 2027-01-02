@@ -1,0 +1,161 @@
+ADR426_a_raise_lasts_when_it_is_won_where_it_is_decided:
+  status: accepted
+  date: '2026-12-25'
+  title: Every contradiction stands at a level and is decided at one, its people are a cylinder from all apart to all together, and a raise renews by itself only when it was won at or above the level that decides it
+  issue: PER-425
+  evidence_class: Derived (both levels, the disc and the ending are read from hours, payments and people the game already counts; no new number and no draw)
+  authority:
+    - >-
+      Director, 2026-12-25 04:28Z: "also want levels, alphabung, and the
+      adjoint cylinders. I feel like those are important for our game because
+      they decide how contradictions are resolved. They can be used in
+      classes, etc., etc."
+    - >-
+      Director, 2026-12-25 04:30Z: "have to be able to visualize all of these
+      in Bevy as well, 3-dimensionally and all that, and have it meaningfully
+      connect."
+    - >-
+      Director, 2026-12-25 05:09Z, "Levels decide", asked whether where a
+      raise was won should decide if it renews. The question said wrongly
+      that nothing decides it today. Asked again at 05:19Z with today's rule
+      put right (every raise renews by itself after 58 periods, and this
+      takes that away from raises won too low), the Director answered: "Yes,
+      levels decide."
+    - >-
+      Director, 2026-12-24 13:55Z, on class: "the Lawverian cylinder. Well, I
+      think social class is a perfect example of such a cylinder."
+    - >-
+      Director, 2026-12-17, the survival rule: a class orients by whether it
+      "rates its probability of survival with a revolutionary movement as
+      being higher than the probability of survival of acquiescence to
+      fascism". It says who wins; this record does not.
+    - >-
+      Constitution, Article II: sigma in D is the dialectic's sublation
+      predicate, and higher formalisms are coarse-grainings or projections of
+      dialectical motion.
+  context: |
+    ADR361 O10 left out the level lattices, the sublation map, the Aufhebung
+    operator and the connectivity cylinder until each had its own ruling, and
+    ADR420 K6 kept them out of the ontology. Both lines were Claude's, not the
+    Director's. The Director has now ruled that they go in and decide
+    something.
+
+    The Python engine had them. It read a rise of level from a quantity being
+    even across a state. In a game of one county every quantity is even, so
+    every growing gap read as a rise.
+
+    Lawvere's definitions, read at the source: a level is a functor to a
+    smaller category with both adjoints full inclusions, and the Aufhebung of
+    a level is the smallest level over it whose right inclusion holds its
+    left one ("Some Thoughts on the Future of Category Theory", 1991); a
+    unity and identity of adjoint opposites joins the two inclusions by one
+    canonical map ("Unity and Identity of Opposites in Calculus and Physics",
+    1996). Neither paper says that one opposite prevails.
+
+    The strict Aufhebung of any level here is the widest direct link. All 26
+    workplaces of Wayne County that the game counts buy, sell or have an
+    owner that reaches the whole world, so strictly none of their fights is
+    closed below it. That is true and tells a player nothing about one fight.
+  decision: |
+    L1. SIX LEVELS, all places: household, crew, county, state, country,
+    world. A crew is one workplace's people, one landlord's tenants, or the
+    people held in one prison. A region abroad stands at the country level.
+    An owner, a nation and a class cut across places and are not levels.
+
+    L2. WHERE A CONTRADICTION STANDS. The smallest place that holds everyone
+    who gave hours or police to either side in the last 13 periods. Dues in the
+    organization's fund do not count: every member pays them, so they would
+    raise every strike alike.
+    More people from the same place never raise it. One act with somebody from
+    farther away raises it to exactly the place that holds both. Thirteen
+    periods without one bring it back.
+
+    L3. WHERE IT IS DECIDED. The smallest place whose own people and money, in
+    the sum that the contradiction's own rule already compares, give the same
+    answer as everybody's do, as does every wider place, so that a chance
+    agreement decides nothing. Claude's reading, not Lawvere's. For a strike
+    the sum is what the walkout stops against the raise asked (Director,
+    2026-12-24), counted by where the buyers live. That sum itself does not
+    change.
+
+    L4. THE CYLINDER. The people in a contradiction, all apart at the bottom
+    and all together at the top. The disc is the share who took part in a
+    shared act in the last 13 periods. Together means across the line that
+    divides them: people paid above and below the world's average (ADR425),
+    and nations once they are counted. So the disc has two halves, and only an
+    act with people from both sides joins them. Fascists raise one half and
+    never join the two. A class rung is the second cylinder: the least and the
+    most a household can own and stay on it. Imperial rent, value against
+    price, and access to work are two amounts and have no cylinder.
+
+    L5. ENDINGS. A contradiction is lifted when our side leads, every crew
+    that acted in it still acts, and it stands at or above the level that
+    decides it. It is a hollow win when our side leads and either of the
+    others is missing; bought off when the order leads only by money from
+    outside the place where it stands; put down when a year passes with no act because people
+    were taken, fired or killed. Anything else is open. Endings are read from
+    the state. None is written into it, and none is drawn.
+
+    L6. WHEN A CONTRACT ENDS. At the close where a contract would renew
+    (ADR323 F6), it renews as it stands only if the strike that won it stood
+    at or above the level that decided it, and every crew that struck has
+    given hours in the last 13 periods. Otherwise it ends: pay stays where it
+    is, the employer is free to cut it, and the organization is free to call.
+    The two levels are kept with the contract when it is won.
+
+    L7. A FIGHT'S COUNT. A fight adds the hours each group gave, by side and
+    by where the group lives. Both sides of the rim grow by them for 13
+    periods. It counts for L2 like any act, and does not move L3 unless it
+    brings a payer or police from farther away.
+
+    L8. ORDER. The readings come first and are shown only. L6 waits until two
+    crews can share an act, because until then every raise is won by one crew
+    and none would renew.
+  consequences: |
+    Until L6 is built every contradiction stays measured and shown only
+    (ADR420), and nothing a player has today changes. With L6, a raise won by
+    one workplace alone ends after its 58 periods.
+
+    No amendment is needed. The Constitution already holds sigma as the
+    dialectic's sublation predicate. Levels are coarse-grainings of places the
+    game has, and L5 is a reading of sigma, so no primitive is added and no
+    prohibition is relaxed.
+  verification:
+    - >-
+      The mathematics was checked on 400 random
+      worlds and every state of each: 398,447 checks of the two adjoints, the
+      level of an object, the join of two groups and the Aufhebung. On 400
+      more, divided in two, 118,311 checks that an act inside one side never
+      joins the halves and an act across always does.
+    - >-
+      Read from one opening of the national game, a 5% raise at 15 of Wayne's
+      workplaces is decided at the county in 5, the state in 6, the country in
+      2 and the world in 2. At period 40 of a played game it was 11, 4, none
+      and 5 of 20.
+    - >-
+      The code that builds L2 to L5 carries these laws as tests: the two ends
+      hold the same people; one more shared act never lowers the disc; size
+      never raises a level; an act with somebody farther away raises it to
+      exactly that place; nothing is lifted once a crew that acted has
+      stopped.
+    - >-
+      The whole rule is tested in play. Over many games, raises won at or
+      above the level that decides them must last longer than raises won below
+      it. If they do not, the rule comes out and the Director is told.
+  open:
+    - >-
+      A sale is counted when it is ordered, by where the buyer lives, because
+      the books forget who ordered once an order closes. Buyers in the
+      dependencies count as the world.
+    - Whether a renewal moves jobs and prices over 104 periods.
+    - Whether a newcomer's first raise is ever won high enough to renew.
+  amends:
+    - ADR323 F6 and its design's PF11, on renewal, once L6 is built.
+    - ADR361 O10, for the level lattices, the sublation map, the Aufhebung operator and the connectivity cylinder.
+    - ADR420 K6, its last sentence.
+  related:
+    - ADR323_the_pay_fight
+    - ADR361_oppositions_read_from_measured_sides
+    - ADR420_one_ontology_for_actors_acts_and_contradictions
+    - ADR425_class_from_the_transfer_read_person_by_person
+    - ADR451_half_inside_holds_and_support_outside_wins

@@ -7,10 +7,10 @@ use crate::{Good, Kind, Place, Workplace, WorldError};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AdjustmentRule, CapacitySupply, CommodityDefinition, CommodityKind, HouseholdNeed,
-    HouseholdNeedBasis, HouseholdWant, InputOutputCoefficient, LaborCoefficient, LogisticsNodeId,
-    MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MerchantHandling,
-    MerchantHandlingCoefficient, MerchantRole, ProcessOutput, ServiceInputPolicy, ServiceStage,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport, WantTier,
+    HouseholdNeedBasis, HouseholdWant, InputOutputCoefficient, InputStop, LaborCoefficient,
+    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
+    MerchantHandling, MerchantHandlingCoefficient, MerchantRole, ProcessOutput, ServiceInputPolicy,
+    ServiceStage, SiteLogisticsNode, SupplierRoute, SupplierTransport, WantTier,
 };
 
 /// Units of power a farm batch takes, and the farm's hours a batch.
@@ -110,6 +110,7 @@ fn input_coefficients() -> Vec<InputOutputCoefficient> {
                     good_id: Good::Power.good_id(),
                     unit_id: ids::goods_unit(),
                     quantity_per_batch,
+                    stops: InputStop::All,
                 });
             }
         }
@@ -229,7 +230,9 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: rules.to_vec(),
@@ -319,6 +322,7 @@ fn definition(
             .collect(),
         process_outputs: process_outputs(figures),
         input_coefficients: input_coefficients(),
+        trades: vec![],
         labor_coefficients: labor_coefficients(figures),
         commodities: commodities(),
         supplier_routes: supplier_routes(),

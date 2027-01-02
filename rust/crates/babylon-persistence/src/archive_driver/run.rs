@@ -38,21 +38,24 @@ pub(super) fn bounded_config(config: &Config) -> Config {
 }
 
 pub(super) fn classify(error: SemanticArchiveError) -> ArchiveDriverFailure {
-    let transient = match &error {
-        SemanticArchiveError::Database { diagnostic, .. } => {
-            matches!(
-                diagnostic.classification(),
-                PostgresFailureClass::Reachability | PostgresFailureClass::Timeout
-            ) || diagnostic.sqlstate().is_some_and(|code| {
-                code.starts_with("08")
-                    || matches!(
-                        code,
-                        "40001" | "40P01" | "55P03" | "57014" | "57P01" | "57P02" | "57P03"
-                    )
-            })
-        }
-        _ => false,
+    // The worker checks the schema before each of its transactions, so a busy database can time out there too.
+    let diagnostic = match &error {
+        SemanticArchiveError::Database { diagnostic, .. } => Some(diagnostic),
+        SemanticArchiveError::CurrentSchema(schema) => schema.diagnostic(),
+        _ => None,
     };
+    let transient = diagnostic.is_some_and(|diagnostic| {
+        matches!(
+            diagnostic.classification(),
+            PostgresFailureClass::Reachability | PostgresFailureClass::Timeout
+        ) || diagnostic.sqlstate().is_some_and(|code| {
+            code.starts_with("08")
+                || matches!(
+                    code,
+                    "40001" | "40P01" | "55P03" | "57014" | "57P01" | "57P02" | "57P03"
+                )
+        })
+    });
     if transient {
         ArchiveDriverFailure::Transient(error)
     } else {

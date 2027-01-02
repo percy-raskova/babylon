@@ -7,14 +7,15 @@ use super::{
 };
 use crate::navigation::Reach;
 use crate::observer::ObserverSession;
+use crate::selection::Selection;
 use crate::visit_history::Panel;
 
-/// Selection and reading parameters; deliberately excludes local history and observations.
+/// Selection and reading parameters; deliberately excludes local history and observations. The
+/// county is the visit's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProductionRoute {
     site: Option<String>,
     process: Option<String>,
-    county: Option<String>,
     county_panel: Panel,
     cohort_page: usize,
     relationship_page: usize,
@@ -25,11 +26,10 @@ pub(crate) struct ProductionRoute {
 }
 
 impl ProductionNavigation {
-    pub(crate) fn navigation_route(&self, readings: bool) -> ProductionRoute {
+    pub(crate) fn navigation_route(&self, selected: &Selection, readings: bool) -> ProductionRoute {
         ProductionRoute {
-            site: self.selected_site.clone(),
+            site: selected.site().map(str::to_owned),
             process: self.selected_process.clone(),
-            county: self.county_geoid.clone(),
             county_panel: Panel::showing(self.county_open),
             cohort_page: self.cohort_page,
             relationship_page: self.relationship_page,
@@ -40,15 +40,16 @@ impl ProductionNavigation {
         }
     }
 
-    /// Returns a refusal for a vanished subject, leaving a stable county parent.
+    /// Returns a refusal for a vanished subject, leaving a stable county parent. The player
+    /// already stands in the county of the visit.
     pub(crate) fn restore_navigation(
         &mut self,
         route: &ProductionRoute,
+        selected: &mut Selection,
         snapshot: Option<&ProductionSnapshot>,
         session: &ObserverSession,
         reach: &mut Reach,
     ) -> Option<&'static str> {
-        self.county_geoid.clone_from(&route.county);
         self.county_open = route.county_panel.is_open();
         self.flat = route.flat;
         self.reading_section = route.reading;
@@ -60,7 +61,6 @@ impl ProductionNavigation {
         } else {
             reach.close_readings();
         }
-        self.selected_site.clone_from(&route.site);
         self.selected_process.clone_from(&route.process);
         let site = snapshot.and_then(|snapshot| {
             snapshot
@@ -68,8 +68,13 @@ impl ProductionNavigation {
                 .iter()
                 .find(|site| route.site.as_ref() == Some(&site.id))
         });
+        match site {
+            Some(site) => navigation::pick_site(&site.id, selected, snapshot),
+            None if selected.site().is_some() => selected.let_go(),
+            None => {}
+        }
+        self.begun_in = selected.county();
         if route.site.is_some() && site.is_none() {
-            self.selected_site = None;
             self.selected_process = None;
             self.county_open = true;
             reach.close_readings();
@@ -103,6 +108,7 @@ impl ProductionNavigation {
                     },
                     snapshot,
                     self,
+                    selected,
                     session,
                     reach.shows_readings(),
                 )

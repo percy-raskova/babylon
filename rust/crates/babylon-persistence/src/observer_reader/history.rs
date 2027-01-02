@@ -1,6 +1,6 @@
 //! One capability-confined read of exact output through a committed period.
 
-use postgres::{IsolationLevel, NoTls};
+use postgres::NoTls;
 
 use super::{CampaignId, ObserverEconomyError, ObserverEconomyReader, ObserverVisibility};
 use crate::production_observation::ProductionProcess;
@@ -73,15 +73,7 @@ impl ObserverEconomyReader {
             .connect(NoTls)
             .map_err(|_| ObserverEconomyError::Database)?;
         super::confine_authority(&mut client, self.visibility)?;
-        let mut transaction = client
-            .build_transaction()
-            .isolation_level(IsolationLevel::RepeatableRead)
-            .read_only(true)
-            .start()
-            .map_err(|_| ObserverEconomyError::Database)?;
-        transaction
-            .batch_execute(super::MATERIAL_READ_TRANSACTION_OPTIONS)
-            .map_err(|_| ObserverEconomyError::Database)?;
+        let mut transaction = super::begin_read(&mut client)?;
         let (_, _, header) = super::read_foundation(
             &mut transaction,
             campaign,

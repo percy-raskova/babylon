@@ -6,8 +6,8 @@ use std::time::Duration;
 use babylon_interface::kit::{TooltipAnchor, TooltipBox, TooltipKey};
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::observer_reader::{
-    ClassLink, ClassLinkTarget, ClassRelation, CountyClassGraph, ObserverEconomyReader,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
+    ClassLink, ClassLinkTarget, ClassRelation, CountyClassGraph, WorkforceGroup, WorkforceGroupKey,
+    WorkplacePlacement,
 };
 use babylon_persistence::ArchivePageRef;
 use bevy::camera::NormalizedRenderTarget;
@@ -21,7 +21,7 @@ use bevy::time::TimeUpdateStrategy;
 
 use super::Tip;
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
+use crate::class_graph::read::{Access, Answer, ClassGraph, ClassGraphKey};
 use crate::classes::mapping::{self, fixture, ClassScene};
 use crate::classes::support;
 use crate::navigation::{
@@ -115,7 +115,7 @@ fn the_box_of_the_arrows_tells_every_line_the_scene_has_on_them() {
 fn a_class_lists_whom_it_shares_households_with_and_links_its_wiki_page() {
     let scene = scene();
     let composed = super::compose(&class_tip(ARISTOCRACY), Some(&scene));
-    assert_eq!(composed.heading, "Labour aristocracy");
+    assert_eq!(composed.heading, "Labor aristocracy");
     assert_eq!(
         shown(&composed),
         vec![
@@ -144,7 +144,7 @@ fn a_workforce_group_lists_its_classes_and_links_each_class() {
     let lines = shown(&composed);
     assert_eq!(lines[0], "90,000 employed");
     assert!(
-        lines.contains(&"25,000 household groups shared with Labour aristocracy".to_owned()),
+        lines.contains(&"25,000 household groups shared with Labor aristocracy".to_owned()),
         "{lines:?}"
     );
     assert!(
@@ -189,7 +189,7 @@ fn many_ties() -> CountyClassGraph {
             workplaces: 1,
             households,
             employed: households,
-            reserve: 0,
+            left_out: 0,
             hours: 0,
             wages_micros: 0,
         });
@@ -282,8 +282,8 @@ fn a_group_many_classes_share_shows_the_four_strongest_and_how_many_more() {
         vec![
             "90,000 employed",
             "60,000 household groups shared with Proletariat",
-            "25,000 household groups shared with Labour aristocracy",
-            "5,000 household groups shared with Labour reserve",
+            "25,000 household groups shared with Labor aristocracy",
+            "5,000 household groups shared with Labor reserve",
             // Two classes share forty: the first in class order stands for them.
             "40 household groups shared with Lumpen",
             "And 2 more classes. Each class's wiki page lists its own ties.",
@@ -412,8 +412,8 @@ fn a_class_of_the_public_reading_shows_its_ties_and_no_page() {
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn wayne(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())))
+fn wayne(_: Access, _: &ClassGraphKey) -> Answer {
+    Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())).into())
 }
 
 /// Every wiki page asked for, copied in the frame that asked.
@@ -450,6 +450,7 @@ fn workspace() -> App {
     reading::observe(&mut app, 1);
     app.update();
     navigation::put_at(&mut app, At::in_game_at(Place::CLASSES));
+    support::turn_to_the_body(&mut app);
     reading::settle(&mut app);
     for _ in 0..3 {
         app.update();
@@ -522,7 +523,7 @@ fn the_mouse_goes_from_a_class_label_to_the_wiki_page_of_the_class() {
     }
     assert_eq!(boxes(&mut app), 1, "the label's box is open");
     let text = box_text(&mut app);
-    assert!(text.contains("Labour aristocracy"), "{text}");
+    assert!(text.contains("Labor aristocracy"), "{text}");
     assert!(text.contains("25,000 household groups"), "{text}");
 
     let link = anchor_of(&mut app, &Tip::Page(ARISTOCRACY).key())
@@ -552,7 +553,7 @@ fn the_mouse_goes_from_a_class_label_to_the_wiki_page_of_the_class() {
         target.subject(),
         &ArchivePageRef::class("26163", ARISTOCRACY).expect("a class identity")
     );
-    assert_eq!(target.label(), Some("Labour aristocracy of Wayne County"));
+    assert_eq!(target.label(), Some("Labor aristocracy of Wayne County"));
     assert_eq!(
         navigation::position(&app),
         At::in_game_at(Place::Map(MapRail::Dossier)),

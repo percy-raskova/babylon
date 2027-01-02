@@ -8,7 +8,7 @@ use babylon_material_circuit::{
     CorridorId, EmploymentTerms, FinalDemandOrder, FinalDemandPrincipal, FinalDemandPrincipalId,
     FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdCohort, HouseholdKind,
     HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy, HouseholdStock,
-    HouseholdTimeAccounting, HouseholdWant, InputOutputCoefficient, InstitutionLocation,
+    HouseholdTimeAccounting, HouseholdWant, InputOutputCoefficient, InputStop, InstitutionLocation,
     InventoryRow, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
     MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
     MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
@@ -304,6 +304,7 @@ impl Fixture {
                     good_id: good(self.shelves[0].good),
                     unit_id: units(),
                     quantity_per_batch: 1,
+                    stops: InputStop::All,
                 });
                 50
             };
@@ -379,7 +380,9 @@ impl Fixture {
                     households_limit_each_unit: self.unit_limit,
                     hands_go_where_they_pay: self.hands_pay,
                     equipment_soonest_maker_first: false,
+                    growth_out_of_surplus: None,
                     public_debt: None,
+                    share_market: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
                     adjustments: Vec::new(),
@@ -405,6 +408,7 @@ impl Fixture {
             }],
             process_outputs,
             input_coefficients,
+            trades: vec![],
             labor_coefficients,
             commodities,
             supplier_routes: vec![],

@@ -26,7 +26,9 @@ WITH windows(first_tick,last_tick,comparison) AS (
            n.location_key,n.catchment_key,n.industry_key,n.industry_label,n.longitude,n.latitude
     FROM jsonb_to_recordset($11::text::jsonb) AS n(node_ordinal bigint,kind text,entity_id bytea,purpose text,
         scope_kind text,scope_id bytea,location_key text,catchment_key text,industry_key text,industry_label text,longitude numeric,latitude numeric)
-), moves AS (
+-- Let an unfocused read join the movement stream directly. Only a focused
+-- read needs a separate pass over the original endpoints for validation.
+), moves AS NOT MATERIALIZED (
     SELECT resolve_tick,source_node,destination_node,receipt_family,recorded_micro_hours,unknown_opening
     FROM public.v_observer_labor_movement_v1 m WHERE $13='page' AND m.campaign_id=$1 AND
         (m.resolve_tick BETWEEN $2 AND $3 OR m.resolve_tick BETWEEN $4 AND $5)
@@ -78,15 +80,23 @@ WITH windows(first_tick,last_tick,comparison) AS (
       WHEN 'company' THEN s.company_label WHEN 'account' THEN s.described
       WHEN 'counterparty' THEN coalesce(s.company_label,s.described) END AS label
     FROM scopes s
+), focus_nodes AS (
+    -- A geographic release can be assigned to its source. Either way, at
+    -- least one original endpoint must match before the movement can show.
+    SELECT resolve_tick,node_ordinal FROM dimensions WHERE focus_key=$7
+), matched AS (
+    SELECT * FROM moves WHERE $7 IS NULL
+        OR (resolve_tick,source_node) IN (SELECT resolve_tick,node_ordinal FROM focus_nodes)
+        OR (resolve_tick,destination_node) IN (SELECT resolve_tick,node_ordinal FROM focus_nodes)
 ), endpoints AS (
-    SELECT m.resolve_tick,w.comparison,m.recorded_micro_hours,m.unknown_opening,
+    SELECT m.resolve_tick,m.recorded_micro_hours,m.unknown_opening,
         l.key AS source_key,recipient.key AS destination_key,l.label AS source_label,r.label AS destination_label,
         l.peer_key AS source_peer,recipient.peer_key AS destination_peer,
         l.in_view AND ($7::text IS NULL OR recipient.focus_key IS NOT DISTINCT FROM $7) AS show_source,
         recipient.in_view AND ($7::text IS NULL OR l.focus_key IS NOT DISTINCT FROM $7) AS show_destination,
         ($7 IS NOT NULL OR m.source_node=m.destination_node OR (l.key IS NOT NULL AND l.key=recipient.key) IS TRUE) AS shared_group,
         (l.node_ordinal IS NOT NULL AND r.node_ordinal IS NOT NULL) AS resolved
-    FROM moves m JOIN windows w ON m.resolve_tick BETWEEN w.first_tick AND w.last_tick
+    FROM matched m
     LEFT JOIN dimensions l ON (l.resolve_tick,l.node_ordinal)=(m.resolve_tick,m.source_node)
     LEFT JOIN dimensions r ON (r.resolve_tick,r.node_ordinal)=(m.resolve_tick,m.destination_node)
     -- These releases occurred at the household, site, or consumer process in the
@@ -100,6 +110,11 @@ WITH windows(first_tick,last_tick,comparison) AS (
         ('household_consumption','work','handling'),
         ('household_service_use','household_stock','household_services'),
         ('household_service_use','household_stock','service_performance'),
+        ('stores_nothing','work','production'),
+        ('stores_nothing','work','handling'),
+        ('stores_nothing','work','maintenance'),
+        ('stores_nothing','work','installation'),
+        ('stores_nothing','work','aid'),
         ('unallocated_service_expiry','site_stock','service_outputs'),
         ('unused_service_expiry','household_stock','service_performance'),
         ('unused_service_expiry','site_stock','service_performance'),
@@ -115,21 +130,24 @@ WITH windows(first_tick,last_tick,comparison) AS (
         CASE WHEN local_use.at_source THEN l.in_view ELSE r.in_view END AS in_view
     ) recipient
 ), postings AS (
-    SELECT comparison,source_key AS key,source_label AS label,
+    SELECT resolve_tick,source_key AS key,source_label AS label,
         CASE WHEN shared_group AND show_destination THEN 'within' ELSE 'outbound' END AS direction,
         recorded_micro_hours AS hours,unknown_opening::integer AS additional
     FROM endpoints WHERE show_source
         AND ($16::text IS NULL OR (source_peer IS NOT DISTINCT FROM $17::text
             AND (CASE WHEN shared_group AND show_destination THEN 'within' ELSE 'outbound' END)=$18::text))
     UNION ALL
-    SELECT comparison,destination_key,destination_label,'inbound',recorded_micro_hours,unknown_opening::integer
+    SELECT resolve_tick,destination_key,destination_label,'inbound',recorded_micro_hours,unknown_opening::integer
     FROM endpoints WHERE show_destination AND NOT (shared_group AND show_source)
         AND ($16 IS NULL OR (destination_peer IS NOT DISTINCT FROM $17 AND $18='inbound'))
 ), grouped AS (
-    SELECT comparison,key,max(label) AS label,direction,sum(hours) AS hours,
-        sum(additional) AS unknown,count(*)::numeric AS movements FROM postings GROUP BY comparison,key,direction
+    SELECT resolve_tick,key,max(label) AS label,direction,sum(hours) AS hours,
+        sum(additional) AS unknown,count(*)::numeric AS movements FROM postings GROUP BY resolve_tick,key,direction
 ), combined AS (
-    SELECT * FROM grouped UNION ALL
+    -- Expand overlapping windows only after the movements have been totaled per period.
+    SELECT w.comparison,g.key,g.label,g.direction,g.hours,g.unknown,g.movements
+    FROM grouped g JOIN windows w ON g.resolve_tick BETWEEN w.first_tick AND w.last_tick
+    UNION ALL
     SELECT * FROM jsonb_to_recordset($10::text::jsonb) AS prior(comparison boolean,key text,label text,
         direction text,hours numeric,unknown numeric,movements numeric)
 ), folded AS (
@@ -175,22 +193,32 @@ WITH windows(first_tick,last_tick,comparison) AS (
     SELECT row_kind,rank,jsonb_build_object('key',key,'label',coalesce(label,key),'rank',rank,'groups',groups,
         'current',periods->'false','comparison',periods->'true','net_change_recorded_micro_hours',change) AS data FROM changes
 ), node_counts AS (
-    -- These are full authenticated dimensions, before any focus, viewport or peer selection.
-    SELECT resolve_tick,count(*) AS actual FROM dimensions GROUP BY resolve_tick
+    -- Node ordinals are zero-based within a period. Prove that the full set is
+    -- dense before using bounds to check both ends of every movement.
+    SELECT resolve_tick,count(*) AS actual,
+        min(node_ordinal)=0 AND max(node_ordinal)=count(*)-1 AND count(DISTINCT node_ordinal)=count(*) AS dense
+    FROM dimensions GROUP BY resolve_tick
 ), movement_counts AS (
-    -- An overlapping window represents a movement once in each comparison role.
-    SELECT resolve_tick,comparison,count(*) AS actual,bool_and(resolved) AS resolved
-    FROM endpoints GROUP BY resolve_tick,comparison
+    -- Without a focus the complete set already went through both joins.
+    SELECT resolve_tick,count(*) AS actual,bool_and(resolved) AS resolved
+    FROM endpoints WHERE $7 IS NULL GROUP BY resolve_tick
+    UNION ALL
+    -- The focused joins omit unrelated movements. Check those too.
+    SELECT m.resolve_tick,count(*) AS actual,
+        bool_and((n.dense AND m.source_node BETWEEN 0 AND n.actual-1
+            AND m.destination_node BETWEEN 0 AND n.actual-1) IS TRUE) AS resolved
+    FROM moves m LEFT JOIN node_counts n USING (resolve_tick) WHERE $7 IS NOT NULL GROUP BY m.resolve_tick
 )
-SELECT CASE WHEN $13='fold' THEN NOT EXISTS(SELECT FROM endpoints WHERE NOT resolved)
+SELECT CASE WHEN $13='fold' THEN NOT EXISTS(SELECT FROM node_counts WHERE dense IS NOT TRUE)
+        AND NOT EXISTS(SELECT FROM movement_counts WHERE NOT resolved)
     ELSE NOT EXISTS(
         SELECT FROM public.v_observer_labor_period_v1 p
         JOIN windows w ON p.resolve_tick BETWEEN w.first_tick AND w.last_tick
         LEFT JOIN node_counts n ON n.resolve_tick=p.resolve_tick
-        LEFT JOIN movement_counts m ON m.resolve_tick=p.resolve_tick AND m.comparison=w.comparison
+        LEFT JOIN movement_counts m ON m.resolve_tick=p.resolve_tick
         WHERE p.campaign_id=$1 AND p.detail_retained AND
               (p.node_count<>coalesce(n.actual,0) OR p.movement_count<>coalesce(m.actual,0)
-               OR m.resolved IS FALSE)
+               OR n.dense IS FALSE OR m.resolved IS FALSE)
     ) END AS valid,
     CASE WHEN $13='fold' THEN (SELECT coalesce(jsonb_agg(to_jsonb(f)),'[]') FROM folded f)
          ELSE (SELECT jsonb_build_object('groups',coalesce(jsonb_agg(data ORDER BY rank) FILTER (WHERE row_kind='group'),'[]'),

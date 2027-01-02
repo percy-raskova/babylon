@@ -15,12 +15,15 @@
 //!    workplace's hex, a completed contact reaches further and uses it: the bound households
 //!    first, then a few households of each household group at the organization's workplace, one
 //!    unit a household, each group's as one slice (ADR348 R3). They decide next period.
-//! 4. Each cadre and supporter that was a member before this period is assigned the Designed
+//! 4. The member the order names begins a year of work toward cadre, coming out of its crew where it
+//!    is in one (ADR503). Each cadre, each learner and each supporter that is a whole group and was a
+//!    member before this period is assigned the Designed
 //!    hours. The hours its household had free are what it delivered; a shortfall is a liberal act
 //!    and an item of the next meeting. The organizer is not assigned: its shortfall is
 //!    `InsufficientTime` on its own receipt.
 //!
-//! 5. Each organizer receipt of the period names the members it involves, by its digest.
+//! 5. Each organizer receipt of the period names the members it involves in public, by its digest, and the
+//!    standing call's receipt names those who walked out under it (ADR509).
 //!
 //! No doctrine tag has a source yet, so only skipped assigned work is recognized.
 
@@ -30,8 +33,11 @@ use std::ops::Range;
 
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
+use super::cadre::Began;
 use super::contract;
+use super::members_hours::HoursWeighed;
 use super::naming;
+use super::OrganizationCareFacts;
 use super::OrganizerMemberHours;
 use super::{
     ColdContacts, OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus,
@@ -44,16 +50,16 @@ use super::{
     OrganizerTimeUse, ResolvedOrganizerPeriod,
 };
 use super::{
-    OrganizationBrought, OrganizationContract, OrganizerMemberContactHours,
-    OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerPrisonWork, OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
+    OrganizationBrought, OrganizationContract, OrganizationOffTheJobFacts,
+    OrganizerMemberContactHours, OrganizerMemberContacts, OrganizerOrganizingDemand,
+    OrganizerPrisonWork, ORGANIZING_DEMAND_STEPS,
 };
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
-    EventTarget, ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice,
-    MeetingObservations, MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit,
-    MembershipChange, MembershipDecision, OrganizationDues, OrganizationMember,
+    EventTarget, ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, LiberalActKind,
+    MeetingChoice, MeetingObservations, MeetingSitting, MeetingTerms, MemberRole, MemberSlice,
+    MembershipBenefit, MembershipChange, MembershipDecision, OrganizationDues, OrganizationMember,
     OrganizationMemberId, OrganizationRoster, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
@@ -112,8 +118,12 @@ pub struct OrganizationSliceFacts {
     /// wage.
     pub demand_step_micros_per_hour: Option<i128>,
     /// For a member slice, its households' part of the hours its group's time receipt left free
-    /// for contribution this period: the most it can give to contacts (ADR363 R2).
+    /// for contribution this period: the most it can give to contacts (ADR363 R2). A cadre who works for the
+    /// organization full time has the job's hours besides, as far as its group had them free (ADR505).
     pub contact_free_hours: u64,
+    /// For a cadre off the job in the period, its hours there and the keep it was paid (ADR505); none for anyone else,
+    /// and for one whose group has nobody on the rolls there.
+    pub off_the_job: Option<OrganizationOffTheJobFacts>,
 }
 
 /// What the period's receipts show of the organization's workplace and of what its fund paid
@@ -127,6 +137,11 @@ pub struct OrganizationWorkplace<'a> {
     pub slices: &'a [OrganizationSliceFacts],
     /// What the fund paid each member as strike pay at the period's opening, in member order.
     pub strike_pay: &'a [OrganizationBrought],
+    /// The members whose hours the period's receipts show withheld where the call stood as it opened.
+    pub walked_out: &'a [OrganizationMemberId],
+    /// The care of each household group of the organization's county, in principal order. None where its members have
+    /// no care program.
+    pub care: &'a [OrganizationCareFacts],
 }
 
 impl OrganizationWorkplace<'_> {
@@ -137,6 +152,8 @@ impl OrganizationWorkplace<'_> {
             pools: &[],
             slices: &[],
             strike_pay: &[],
+            walked_out: &[],
+            care: &[],
         }
     }
 }
@@ -148,6 +165,9 @@ pub struct OrganizationDetentions<'a> {
     /// Every detention of one of the organization's members that City PD's register shows for
     /// this period, by any force, those that begin in it included.
     pub in_force: &'a [Detention],
+    /// The members held in this period since a street fight took them. No force decided their detention, so the
+    /// meeting answers none and pays no support for them; they give no hours, teach nobody and learn nothing (ADR503).
+    pub taken_in_fights: &'a [Detention],
     /// The Designed price of support for a detention City PD begins this period, in micros for
     /// each hour a period the detained member can give the organization: City PD's own terms.
     pub support_hourly_micros: i128,
@@ -166,6 +186,7 @@ impl OrganizationDetentions<'_> {
     pub const fn none() -> Self {
         Self {
             in_force: &[],
+            taken_in_fights: &[],
             support_hourly_micros: 0,
             state_support_hourly_micros: None,
             support_funds_micros: 0,
@@ -766,7 +787,7 @@ fn completed_contact(
 fn demands_after(
     book: &OrganizationBook,
     entries: &OrganizerPeriodJournalEntries,
-    call: Option<OrganizerStrikeCall>,
+    called: &[OrganizerStrikeTerms],
     period: u64,
 ) -> Vec<OrganizerOrganizingDemand> {
     let mut rows: BTreeMap<([u8; 32], [u8; 32]), OrganizerOrganizingDemand> = book
@@ -790,9 +811,8 @@ fn demands_after(
             }
         }
     }
-    let called = call.and_then(|call| call.workplace);
     rows.into_values()
-        .filter(|row| Some(row.workplace) != called && row.stands_after(period))
+        .filter(|row| !called.contains(&row.workplace) && row.stands_after(period))
         .collect()
 }
 
@@ -801,6 +821,20 @@ type Place = ([u8; 32], [u8; 32]);
 
 /// Each group paid a wage at a workplace, with its workers there who are not members.
 type FreeGroups<'a> = Vec<(&'a OrganizationPoolFacts, u64)>;
+
+/// The hours or homes of members that a rule of their own sets.
+type HoursByMember = BTreeMap<OrganizationMemberId, u64>;
+
+/// The hours each household of a crew took on as it weighed them at the meeting whose rows are `membership`.
+fn taken_on(organization: u64, membership: &[OrganizerMembershipRow]) -> HoursByMember {
+    membership
+        .iter()
+        .map(|row| {
+            let id = OrganizationMemberId::of(organization, row.household, row.slice.as_ref());
+            (id, row.hours_given)
+        })
+        .collect()
+}
 
 /// The contact hours the member slices offer at each workplace, in member order.
 type ContactOffers = BTreeMap<Place, Vec<ContactOffer>>;
@@ -815,28 +849,30 @@ struct ContactOffer {
 
 /// The contact hours the member slices offer at each workplace, in workplace and member order
 /// (ADR363 R2): each slice that joined before `period` and that City PD does not hold offers the
-/// Designed hours for each of its households, or those of common land once the members are sent there (ADR441),
-/// and no more than the hours its households have free.
+/// hours that stand (R261231) for each of its households, or once the members are sent to a program those the crew took on (ADR441),
+/// and no more than the hours its households have free. A cadre who works for the organization full time offers there
+/// what is left of the hours in `full_time` after its assigned ones (ADR505).
 /// A campaign whose terms write no contact hours, or that offers no call or takes no dues (the
 /// campaigns ADR348 R4 invites no slice in), offers none.
 fn contact_offers(
     config: &OrganizerConfig,
-    terms: &OrganizerOrganizationTerms,
+    state: &OrganizerState,
     roster: &OrganizationRoster,
     facts: &[OrganizationSliceFacts],
     held: &BTreeSet<[u8; 32]>,
-    members_go: OrganizerMemberHours,
+    (full_time, taken_on): (&HoursByMember, &HoursByMember),
     period: u64,
 ) -> Result<ContactOffers, OrganizerError> {
     let mut offers = ContactOffers::new();
+    let Some(terms) = &config.organization else {
+        return Ok(offers);
+    };
     if terms.member_contact_hours == 0 || config.strike.is_none() || config.dues.is_none() {
         return Ok(offers);
     }
-    let household_gives = if members_go == OrganizerMemberHours::CommonLand {
-        terms.common_land_hours
-    } else {
-        terms.member_contact_hours
-    };
+    let hours = super::members_hours::weighed(config, state);
+    let to = super::campaign::members_go(config, state);
+    let program = super::members_hours::program_hours(terms, to);
     for member in roster.members() {
         let Some(slice) = member.slice else {
             continue;
@@ -848,11 +884,26 @@ fn contact_offers(
             .iter()
             .find(|row| row.member == member.id)
             .map_or(0, |row| row.contact_free_hours);
-        let hours = slice
-            .households
-            .checked_mul(household_gives)
-            .ok_or(OrganizerError::Arithmetic)?
-            .min(free);
+        let hours = if let Some(given) = full_time.get(&member.id) {
+            given
+                .min(&free)
+                .saturating_sub(terms.member_assignment_hours)
+        } else if member.is_assigned() {
+            // Other cadre and learners give their hours to the organization's own work (ADR503).
+            continue;
+        } else {
+            let household_gives = match (hours, program) {
+                // A crew gives a program what it took on when it weighed it.
+                (HoursWeighed::TakenOn(_), _) => taken_on.get(&member.id).copied().unwrap_or(0),
+                (HoursWeighed::None, Some(hours)) => hours,
+                _ => super::members_hours::gives(terms, state),
+            };
+            slice
+                .households
+                .checked_mul(household_gives)
+                .ok_or(OrganizerError::Arithmetic)?
+                .min(free)
+        };
         if hours > 0 {
             offers
                 .entry((slice.site_id, slice.unit_id))
@@ -865,6 +916,38 @@ fn contact_offers(
         }
     }
     Ok(offers)
+}
+
+/// `offers` once the members are sent to a strike: those of a workplace where it doesn't stand are made where they
+/// were sent, in member order (ADR506 R7). With no such order they stay as they are.
+fn offers_at_the_strike(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    mut offers: ContactOffers,
+) -> ContactOffers {
+    let OrganizerMemberHours::Strike(to) = super::campaign::members_go(config, state) else {
+        return offers;
+    };
+    let struck: BTreeSet<Place> = super::strike_stands_at(config, state)
+        .into_iter()
+        .map(|at| (at.site_id, at.unit_id))
+        .collect();
+    let elsewhere: Vec<Place> = offers
+        .keys()
+        .filter(|place| !struck.contains(*place))
+        .copied()
+        .collect();
+    let sent: Vec<ContactOffer> = elsewhere
+        .iter()
+        .filter_map(|place| offers.remove(place))
+        .flatten()
+        .collect();
+    if !sent.is_empty() {
+        let there = offers.entry((to.site_id, to.unit_id)).or_default();
+        there.extend(sent);
+        there.sort_by_key(|offer| offer.member);
+    }
+    offers
 }
 
 /// The receipt identity of the contacts the member slices at one workplace made in `period`.
@@ -882,6 +965,25 @@ fn member_contacts_receipt(
             period,
             site_id,
             unit_id,
+        ),
+    )
+}
+
+/// The receipt identity of the hours that the member slices at one workplace gave at doors in `period`, once they had
+/// talked with everyone where they work.
+fn left_over_receipt(
+    config: &OrganizerConfig,
+    period: u64,
+    place: Place,
+) -> Result<[u8; 32], OrganizerError> {
+    contract::identity(
+        b"babylon.org-member-doors.v1",
+        &(
+            config.campaign_id,
+            config.controlled_actor_id,
+            period,
+            place.0,
+            place.1,
         ),
     )
 }
@@ -904,8 +1006,18 @@ struct WorkplaceReach<'a> {
     members_go: OrganizerMemberHours,
     /// The prison the members' hours go to instead, where the order sends them to one (ADR452).
     at_prison: Option<OrganizerPrisonWork>,
+    /// Whether the hours that members have left at work go to doors.
+    left_over_to_doors: bool,
     sitting: EventId,
 }
+
+/// The households a period's reach invites at their workplaces, the members' contacts, and the hours the members had
+/// left at work.
+type Reached = (
+    Vec<OrganizationInvitation>,
+    Vec<OrganizerMemberContacts>,
+    u64,
+);
 
 /// The period's reach into the workplaces (ADR348 R3, ADR360 R3, ADR363 R2): at each workplace,
 /// the households of each group paid a wage there that are not yet members.
@@ -922,7 +1034,7 @@ struct WorkplaceReach<'a> {
 fn reach_the_workplaces(
     reach: &WorkplaceReach<'_>,
     state: &mut OrganizerState,
-) -> Result<(Vec<OrganizationInvitation>, Vec<OrganizerMemberContacts>), OrganizerError> {
+) -> Result<Reached, OrganizerError> {
     let WorkplaceReach { config, pools, .. } = *reach;
     if pools.windows(2).any(|pair| {
         (pair[0].site_id, pair[0].unit_id, pair[0].household)
@@ -940,6 +1052,7 @@ fn reach_the_workplaces(
     places.extend(contact.map(|(place, _)| place));
     let mut invited = Vec::new();
     let mut made = Vec::new();
+    let mut left_over = 0_u64;
     for place in places {
         let (groups, free_total) = free_at(reach, &shares, place)?;
         // The organizer's contact: one unit of readiness a household.
@@ -953,24 +1066,37 @@ fn reach_the_workplaces(
             }
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
+        let members_go = reach.members_go;
         // At doors the members' hours reach households of the home district, not of their
-        // workplace, and common land and a prison have room for them all: no workplace's count limits them and
-        // they invite nobody there.
-        let left_to_reach =
-            if reach.at_prison.is_none() && reach.members_go == OrganizerMemberHours::Workplaces {
+        // workplace, and common land, a care program and a prison have room for them all: no workplace's count limits them and
+        // they invite nobody there. Where members of other workplaces give their hours to the strike, they all talk
+        // with everyone who works there, joined or not, and first with those who haven't (ADR506).
+        let left_to_reach = match members_go {
+            _ if reach.at_prison.is_some() => u64::MAX,
+            OrganizerMemberHours::Doors
+            | OrganizerMemberHours::CommonLand
+            | OrganizerMemberHours::Care => u64::MAX,
+            OrganizerMemberHours::Strike(to) if (to.site_id, to.unit_id) == place => {
+                workers_at(pools, place)? - spent
+            }
+            OrganizerMemberHours::Strike(_) | OrganizerMemberHours::Workplaces => {
                 free_total - spent
-            } else {
-                u64::MAX
-            };
+            }
+        };
         let contacts = members_contacts_at(reach, place, receipt, left_to_reach)?;
         let reached = spent
             + contacts
                 .as_ref()
-                .filter(|contacts| {
-                    !contacts.at_doors && !contacts.on_common_land && contacts.at_prison.is_none()
-                })
-                .map_or(0, |contacts| contacts.households_reached);
+                .filter(|contacts| contacts.at_work())
+                .map_or(0, |contacts| {
+                    contacts.households_reached.min(free_total - spent)
+                });
+        let (left, doors) = left_over_at(reach, state.period, place, contacts.as_ref())?;
+        left_over = left_over
+            .checked_add(left)
+            .ok_or(OrganizerError::Arithmetic)?;
         made.extend(contacts);
+        made.extend(doors);
         if reached == 0 {
             continue;
         }
@@ -989,16 +1115,27 @@ fn reach_the_workplaces(
                 // The organizer's contact where it reached anyone there, else the members'.
                 reached_by: by_contact.filter(|_| spent > 0).unwrap_or(receipt),
                 invitation_event: reach.sitting,
+                care: None,
                 slice: Some(MemberSlice {
                     site_id: pool.site_id,
                     unit_id: pool.unit_id,
                     households,
                     invited_period: state.period,
+                    apart: None,
                 }),
             });
         }
     }
-    Ok((invited, made))
+    Ok((invited, made, left_over))
+}
+
+/// Everyone paid a wage at `place`, a member or not.
+fn workers_at(pools: &[OrganizationPoolFacts], place: Place) -> Result<u64, OrganizerError> {
+    pools
+        .iter()
+        .filter(|pool| (pool.site_id, pool.unit_id) == place)
+        .try_fold(0_u64, |sum, pool| sum.checked_add(pool.workers))
+        .ok_or(OrganizerError::Arithmetic)
 }
 
 /// Each group paid a wage at `place` with its workers who are not members there, and their sum. A
@@ -1047,18 +1184,42 @@ fn members_contacts_at(
     left_to_reach: u64,
 ) -> Result<Option<OrganizerMemberContacts>, OrganizerError> {
     let offers = reach.offers.get(&place).map_or(&[][..], Vec::as_slice);
+    let made = contacts_of(
+        offers,
+        reach.contact_cost_hours,
+        place,
+        receipt_id,
+        left_to_reach,
+    )?;
+    let goes = reach.members_go;
+    let to = |there| reach.at_prison.is_none() && goes == there;
+    Ok(made.map(|made| OrganizerMemberContacts {
+        at_doors: to(OrganizerMemberHours::Doors),
+        at_prison: reach.at_prison,
+        on_common_land: to(OrganizerMemberHours::CommonLand),
+        giving_care: to(OrganizerMemberHours::Care),
+        ..made
+    }))
+}
+
+/// What `offers` come to in contacts of `cost` hours each, `left_to_reach` at most: the hours of whole contacts, in
+/// member order. None where they reach nobody.
+fn contacts_of(
+    offers: &[ContactOffer],
+    cost: u64,
+    place: Place,
+    receipt_id: [u8; 32],
+    left_to_reach: u64,
+) -> Result<Option<OrganizerMemberContacts>, OrganizerError> {
     let offered = offers.iter().try_fold(0_u64, |sum, row| {
         sum.checked_add(row.hours).ok_or(OrganizerError::Arithmetic)
     })?;
-    let contacts = offered
-        .checked_div(reach.contact_cost_hours)
-        .unwrap_or(0)
-        .min(left_to_reach);
+    let contacts = offered.checked_div(cost).unwrap_or(0).min(left_to_reach);
     if contacts == 0 {
         return Ok(None);
     }
     let mut left = contacts
-        .checked_mul(reach.contact_cost_hours)
+        .checked_mul(cost)
         .ok_or(OrganizerError::Arithmetic)?;
     let mut hours = Vec::new();
     for offer in offers {
@@ -1080,11 +1241,108 @@ fn members_contacts_at(
         receipt_id,
         hours,
         households_reached: contacts,
-        at_doors: reach.at_prison.is_none() && reach.members_go == OrganizerMemberHours::Doors,
-        at_prison: reach.at_prison,
-        on_common_land: reach.at_prison.is_none()
-            && reach.members_go == OrganizerMemberHours::CommonLand,
+        at_doors: false,
+        at_prison: None,
+        on_common_land: false,
+        standing: false,
+        giving_care: false,
     }))
+}
+
+/// The hours that the members at `place` still have once they talked with everyone they could there, and what those come
+/// to at doors in the home district where the organization sends them there. None are left where the members are sent
+/// anywhere else, and none in a campaign that sets no hours.
+fn left_over_at(
+    reach: &WorkplaceReach<'_>,
+    period: u64,
+    place: Place,
+    talked: Option<&OrganizerMemberContacts>,
+) -> Result<(u64, Option<OrganizerMemberContacts>), OrganizerError> {
+    let sets_hours = reach
+        .config
+        .organization
+        .as_ref()
+        .is_some_and(|terms| terms.member_hours_most > 0);
+    let talks = matches!(
+        reach.members_go,
+        OrganizerMemberHours::Workplaces | OrganizerMemberHours::Strike(_)
+    );
+    if !sets_hours || !talks || reach.at_prison.is_some() {
+        return Ok((0, None));
+    }
+    let given: BTreeMap<_, _> = talked
+        .into_iter()
+        .flat_map(|made| &made.hours)
+        .map(|row| (row.member, row.hours))
+        .collect();
+    let left: Vec<_> = reach
+        .offers
+        .get(&place)
+        .into_iter()
+        .flatten()
+        .map(|offer| ContactOffer {
+            hours: offer.hours - given.get(&offer.member).copied().unwrap_or(0),
+            ..*offer
+        })
+        .collect();
+    let hours = left.iter().try_fold(0_u64, |sum, row| {
+        sum.checked_add(row.hours).ok_or(OrganizerError::Arithmetic)
+    })?;
+    if !reach.left_over_to_doors {
+        return Ok((hours, None));
+    }
+    let receipt = left_over_receipt(reach.config, period, place)?;
+    let made = contacts_of(&left, reach.contact_cost_hours, place, receipt, u64::MAX)?;
+    let at_doors = made.map(|made| OrganizerMemberContacts {
+        at_doors: true,
+        ..made
+    });
+    Ok((hours, at_doors))
+}
+
+/// Where the organization stands at doors this period (ADR431) or its members take people in (ADR432), the hours
+/// the member slices offer go there and none to their workplaces: each workplace's givers in one row, and the hours of them all on the act.
+fn stand_at_doors(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    offers: ContactOffers,
+) -> Result<(ContactOffers, Vec<OrganizerMemberContacts>), OrganizerError> {
+    let period = state.period;
+    let Some(act) = state
+        .tenant_act
+        .as_mut()
+        .filter(|act| act.kind.takes_members())
+    else {
+        return Ok((offers, Vec::new()));
+    };
+    let mut rows = Vec::with_capacity(offers.len());
+    for ((site_id, unit_id), offers) in offers {
+        for offer in &offers {
+            act.hours = act
+                .hours
+                .checked_add(offer.hours)
+                .ok_or(OrganizerError::Arithmetic)?;
+        }
+        rows.push(OrganizerMemberContacts {
+            workplace: OrganizerStrikeTerms { site_id, unit_id },
+            receipt_id: member_contacts_receipt(config, period, site_id, unit_id)?,
+            hours: offers
+                .into_iter()
+                .map(|offer| OrganizerMemberContactHours {
+                    member: offer.member,
+                    household: offer.household,
+                    hours: offer.hours,
+                })
+                .collect(),
+            households_reached: 0,
+            at_doors: false,
+            at_prison: None,
+            on_common_land: false,
+            standing: true,
+            giving_care: false,
+        });
+    }
+    Ok((ContactOffers::new(), rows))
 }
 
 /// The sum of the benefits dated within the last year before `period`.
@@ -1096,6 +1354,20 @@ fn brought_within_year(
     benefits
         .iter()
         .filter(|benefit| (start..period).contains(&benefit.period))
+        .try_fold(0_i128, |sum, benefit| {
+            sum.checked_add(benefit.money_micros)
+                .ok_or(OrganizerError::Arithmetic)
+        })
+}
+
+/// What `offered` pays within the year that `period` begins, as PF8 counts it.
+fn offered_within_year(offered: &[MembershipBenefit], period: u64) -> Result<i128, OrganizerError> {
+    let end = period
+        .checked_add(TICKS_PER_YEAR)
+        .ok_or(OrganizerError::Arithmetic)?;
+    offered
+        .iter()
+        .filter(|benefit| (period..end).contains(&benefit.period))
         .try_fold(0_i128, |sum, benefit| {
             sum.checked_add(benefit.money_micros)
                 .ok_or(OrganizerError::Arithmetic)
@@ -1125,6 +1397,10 @@ struct Weighing<'a> {
     /// where one stood as the period opened and no call stands after the period's practice.
     demands: &'a [OrganizerStrikeTerms],
     dues: OrganizationDues,
+    /// The hours a period each household of a crew weighs with its dues.
+    hours: HoursWeighed,
+    /// The homes of each slice that joined where it lives which went short with no program coming (ADR190).
+    let_down: &'a HoursByMember,
     period: u64,
 }
 
@@ -1154,6 +1430,57 @@ impl Weighing<'_> {
         workers
             .checked_mul(pool.hours_per_worker)
             .ok_or(OrganizerError::Arithmetic)
+    }
+
+    /// What one hour from each household of the crew comes to at its own pay after tax, `pay` of a period. None for a
+    /// decider that gives no such hours: a group whole, and someone who learns to be cadre and gives the hours of that.
+    /// None either where nobody weighs them.
+    fn hour_of(
+        &self,
+        household: [u8; 32],
+        slice: Option<&MemberSlice>,
+        pay: i128,
+    ) -> Result<Option<i128>, OrganizerError> {
+        let member = OrganizationMemberId::of(self.config.controlled_actor_id, household, slice);
+        let Some(slice) = slice.filter(|_| {
+            self.hours != HoursWeighed::None
+                && !self
+                    .book
+                    .roster
+                    .member(member)
+                    .is_some_and(OrganizationMember::is_assigned)
+        }) else {
+            return Ok(None);
+        };
+        let hours = self.hours_at(household, Some(slice), slice.site_id, slice.unit_id)?;
+        // The crew's hours of work over its households are one worker's.
+        let one_worker = hours.checked_div(slice.households).unwrap_or(0);
+        Ok(Some(pay.checked_div(one_worker.into()).unwrap_or(0)))
+    }
+
+    /// The hours a period each household of a crew gives: those everybody is asked for, or as many of a program's as it
+    /// still comes out ahead with. `gets` is what the organization brings it in a year, and `hour` what an hour from each
+    /// of its households costs it in a period.
+    fn hours_from(
+        &self,
+        standing: &HouseholdStanding,
+        gets: i128,
+        hour: i128,
+    ) -> Result<u64, OrganizerError> {
+        let most = match self.hours {
+            HoursWeighed::None => return Ok(0),
+            HoursWeighed::Asked(hours) => return Ok(hours),
+            HoursWeighed::TakenOn(most) => most,
+        };
+        let dues = self
+            .dues
+            .year_owed_by(standing)
+            .map_err(|_| OrganizerError::Arithmetic)?;
+        let left = gets.checked_sub(dues).ok_or(OrganizerError::Arithmetic)?;
+        let hour_a_year = hour
+            .checked_mul(TICKS_PER_YEAR.into())
+            .ok_or(OrganizerError::Arithmetic)?;
+        Ok(super::members_hours::paid_for(left, hour_a_year, most))
     }
 
     /// `rise` on the decider's own hours at its workplace, one benefit for each of its periods,
@@ -1365,7 +1692,7 @@ impl Weighing<'_> {
         &self,
         household: [u8; 32],
         slice: Option<MemberSlice>,
-        invited_by: Option<EventId>,
+        invitation: Option<&OrganizationInvitation>,
         sitting: EventId,
     ) -> Result<Option<OrganizerMembershipRow>, OrganizerError> {
         let organization = self.config.controlled_actor_id;
@@ -1407,22 +1734,46 @@ impl Weighing<'_> {
         );
         let last_year = self.period.saturating_sub(TICKS_PER_YEAR)..self.period;
         benefits.extend(self.contract_rises(member, household, slice.as_ref(), last_year)?);
-        let standing = HouseholdStanding {
-            household,
-            pay_per_period_micros: pay,
-            // No receipt yet shows a household taking work the organization's people stopped.
-            struck_work_taken: None,
-        };
         let mut offered: Vec<MembershipBenefit> = offered.into_iter().collect();
+        // Care that came is of the last year, and care it can count on of the coming one: each counts in its own.
+        let care = invitation.and_then(|invitation| invitation.care);
+        benefits.extend(care.filter(|care| care.period < self.period));
+        offered.extend(care.filter(|care| care.period >= self.period));
         if let Some(slice) = slice.as_ref() {
             let asks = (asked_rise, demand_step);
             offered.extend(self.coming_rises(member, household, slice, asks)?);
             // An invited slice is paid a won raise whether it joins or not.
-            if invited_by.is_none() {
+            if invitation.is_none() {
                 offered.extend(self.signed_rises(member, household, slice)?);
             }
         }
-        let decision = match invited_by {
+        let brought = brought_within_year(&benefits, self.period)?;
+        let coming = offered_within_year(&offered, self.period)?;
+        let mut standing = HouseholdStanding {
+            household,
+            pay_per_period_micros: pay,
+            hours_given_micros: 0,
+            // No receipt yet shows a household taking work the organization's people stopped.
+            struck_work_taken: None,
+        };
+        let hour = self.hour_of(household, slice.as_ref(), pay)?;
+        let hours_given = match hour {
+            Some(hour) => {
+                let gets = brought
+                    .checked_add(coming)
+                    .ok_or(OrganizerError::Arithmetic)?;
+                self.hours_from(&standing, gets, hour)?
+            }
+            None => 0,
+        };
+        let hour_micros = hour.unwrap_or(0);
+        standing.hours_given_micros = hour_micros
+            .checked_mul(hours_given.into())
+            .ok_or(OrganizerError::Arithmetic)?;
+        let let_down = self.let_down.get(&member).copied().unwrap_or(0);
+        let gone = invitation.is_none() && slice.is_some_and(|slice| slice.households == let_down);
+        let decision = match invitation {
+            _ if gone => Ok(MembershipDecision::Leave),
             Some(_) => {
                 crate::weigh_invitation(self.dues, &standing, &offered, &benefits, self.period)
             }
@@ -1435,9 +1786,17 @@ impl Weighing<'_> {
             slice,
             decision,
             decision_receipt,
-            prompted_by: invited_by.unwrap_or(sitting),
+            prompted_by: invitation.map_or(sitting, |invitation| invitation.invitation_event),
             pay_per_period_micros: pay,
-            brought_micros: brought_within_year(&benefits, self.period)?,
+            brought_micros: brought,
+            would_bring_micros: if self.hours == HoursWeighed::None {
+                0
+            } else {
+                coming
+            },
+            hour_micros,
+            hours_given,
+            let_down,
         }))
     }
 }
@@ -1522,8 +1881,10 @@ fn brought_after(
         BTreeMap::new();
     for row in opening.iter().chain(paid) {
         let benefit = &row.benefit;
-        if benefit.kind != BenefitKind::StrikePay
-            || benefit.money_micros <= 0
+        if !matches!(
+            benefit.kind,
+            BenefitKind::StrikePay | BenefitKind::CareGiven
+        ) || benefit.money_micros <= 0
             || benefit.source_receipt == [0; 32]
             || benefit.period > period
         {
@@ -1536,6 +1897,67 @@ fn brought_after(
         }
     }
     Ok(rows.into_values().collect())
+}
+
+/// `roster` without the homes that `membership` says were let down, but for a slice that left whole.
+fn without_the_let_down(
+    roster: &OrganizationRoster,
+    membership: &[OrganizerMembershipRow],
+) -> Result<OrganizationRoster, OrganizerError> {
+    let leaving = membership
+        .iter()
+        .filter(|row| row.let_down > 0 && row.decision == MembershipDecision::Stay)
+        .map(|row| {
+            let id =
+                OrganizationMemberId::of(roster.organization(), row.household, row.slice.as_ref());
+            (id, row.let_down)
+        })
+        .collect();
+    roster
+        .with_fewer(&leaving)
+        .map_err(|_| OrganizerError::InvalidState)
+}
+
+/// The care that each crew invited for it got, as what the organization brought it: [`brought_after`] keeps it for
+/// those that joined. Homes where nobody is paid weigh nothing against it, so nothing is kept for them.
+fn care_that_won(
+    organization: u64,
+    invitations: &[OrganizationInvitation],
+) -> impl Iterator<Item = OrganizationBrought> + '_ {
+    invitations.iter().filter_map(move |invitation| {
+        let at_work = invitation.slice.is_some_and(|slice| !slice.is_at_home());
+        Some(OrganizationBrought {
+            member: invitation.member_id(organization),
+            benefit: invitation.care.filter(|_| at_work)?,
+        })
+    })
+}
+
+/// The hours one household out of a crew had free this period: its own share of its group's, or in the period it came out
+/// its part of the crew's. None where no receipt of the period shows them.
+fn free_out_of_a_crew(
+    facts: &[OrganizationSliceFacts],
+    opening: &OrganizationRoster,
+    member: &OrganizationMember,
+    began: Option<Began>,
+) -> u64 {
+    let of = |id: OrganizationMemberId| {
+        facts
+            .iter()
+            .find(|row| row.member == id)
+            .map_or(0, |row| row.contact_free_hours)
+    };
+    let crew = began
+        .filter(|began| began.learner == member.id)
+        .and_then(|began| began.crew);
+    match crew {
+        Some(crew) => opening
+            .member(crew)
+            .and_then(OrganizationMember::slice_households)
+            .and_then(|households| of(crew).checked_div(households))
+            .unwrap_or(0),
+        None => of(member.id),
+    }
 }
 
 /// Resolve the organization's internal life for the period `resolved` closed.
@@ -1745,6 +2167,16 @@ pub fn resolve_organization_period(
             }
         }
     }
+    for row in detentions.taken_in_fights {
+        if row.organization_id != organization
+            || row.participant_id == book.roster.organizer().id.to_bytes()
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        if row.holds(period).map_err(|_| OrganizerError::Arithmetic)? {
+            held_members.insert(row.participant_id);
+        }
+    }
     next_detentions.sort_by_key(|item| item.detention.participant_id);
     let next_period = period.checked_add(1).ok_or(OrganizerError::Arithmetic)?;
     let cold: Vec<_> = cold
@@ -1761,7 +2193,13 @@ pub fn resolve_organization_period(
         vec![]
     };
 
-    // 2. The households decide.
+    // 2. The households decide, on the hours the meeting just set.
+    let ordered_hours = accepted
+        .map(|commitment| commitment.command.meeting.members_give.clone())
+        .unwrap_or_default();
+    if !ordered_hours.is_empty() {
+        state.members_give.clone_from(&ordered_hours);
+    }
     let facts: BTreeMap<_, _> = households.iter().map(|row| (row.household, row)).collect();
     // The dues are the organization's share of a member's pay, as the close takes them; a
     // campaign that takes no dues weighs a year of nothing.
@@ -1769,13 +2207,17 @@ pub fn resolve_organization_period(
         .map_err(|_| OrganizerError::InvalidConfig)?;
     // A demand counts where it stood as the period opened, unless the period's practice put a
     // call there (ADR363 R1).
-    let called = state.strike_call.and_then(|call| call.workplace);
+    let called: Vec<OrganizerStrikeTerms> = state
+        .standing_calls()
+        .filter_map(|call| call.workplace)
+        .collect();
     let standing_demands: Vec<OrganizerStrikeTerms> = book
         .organizing_demands
         .iter()
         .map(|row| row.workplace)
-        .filter(|workplace| Some(*workplace) != called)
+        .filter(|workplace| !called.contains(workplace))
         .collect();
+    let let_down = super::through_a_program::let_down(&book.roster, workplace.care)?;
     let weighing = Weighing {
         config,
         journal: opening_journal,
@@ -1784,6 +2226,8 @@ pub fn resolve_organization_period(
         workplace,
         demands: &standing_demands,
         dues,
+        hours: super::members_hours::weighed(config, &state),
+        let_down: &let_down,
         period,
     };
     let mut membership = Vec::new();
@@ -1798,12 +2242,14 @@ pub fn resolve_organization_period(
         membership.extend(weighing.row(
             invitation.household,
             invitation.slice,
-            Some(invitation.invitation_event),
+            Some(invitation),
             sitting,
         )?);
     }
     for member in book.roster.members() {
-        if member.role != MemberRole::Organizer {
+        // The organizer and the cadre don't weigh their dues: a cadre is lost to a force or in a fight, and never to a
+        // raise that is asked no more (ADR503 R7).
+        if member.role == MemberRole::Supporter {
             membership.extend(weighing.row(member.household, member.slice, None, sitting)?);
         }
     }
@@ -1818,7 +2264,16 @@ pub fn resolve_organization_period(
     )
     .map_err(|_| OrganizerError::InvalidState)?;
     let roster = name_public_contacts(config, &book.roster, roster, &journal, public_contacts)?;
-    let brought = brought_after(&book.brought, workplace.strike_pay, &roster, period)?;
+    let named = accepted.and_then(|commitment| commitment.command.meeting.train);
+    let (roster, began) = super::cadre::begin(roster, named, period)?;
+    let roster = without_the_let_down(&roster, &membership)?;
+    let paid: Vec<_> = workplace
+        .strike_pay
+        .iter()
+        .copied()
+        .chain(care_that_won(organization, &book.pending_invitations))
+        .collect();
+    let brought = brought_after(&book.brought, &paid, &roster, period)?;
 
     // 3. The organization invites the households it reached, and those readiness let it reach:
     // after a workplace contact the bound households first, then slices of the groups at its
@@ -1844,16 +2299,21 @@ pub fn resolve_organization_period(
             .is_none()
             && !in_slices.contains(household)
     });
+    // What the period was for each cadre off the job, on the roster it opened with (ADR505).
+    let off_the_job = super::full_time::rows(&book.roster, workplace.slices, &held_members, period);
+    let full_time = super::full_time::hours_given(&off_the_job);
     let offers = contact_offers(
         config,
-        terms,
+        &state,
         &roster,
         workplace.slices,
         &held_members,
-        super::campaign::members_go(config, &state),
+        (&full_time, &taken_on(organization, &membership)),
         period,
     )?;
-    let (at_the_workplace, member_contacts) = reach_the_workplaces(
+    let (offers, standing) = stand_at_doors(config, &mut state, offers)?;
+    let offers = offers_at_the_strike(config, &state, offers);
+    let (at_the_workplace, mut member_contacts, hours_left_over) = reach_the_workplaces(
         &WorkplaceReach {
             config,
             contact,
@@ -1864,10 +2324,12 @@ pub fn resolve_organization_period(
             contact_cost_hours: terms.member_contact_cost_hours,
             members_go: super::campaign::members_go(config, &state),
             at_prison: state.prison_work,
+            left_over_to_doors: super::members_hours::left_over_to_doors(&state),
             sitting,
         },
         &mut state,
     )?;
+    member_contacts.extend(standing);
     super::campaign::record_member_contacts(config, &mut state, &member_contacts)?;
     let mut invitations: Vec<_> = reached
         .into_iter()
@@ -1877,9 +2339,21 @@ pub fn resolve_organization_period(
             reached_by,
             invitation_event: sitting,
             slice: None,
+            care: None,
         })
         .chain(at_the_workplace)
         .collect();
+    let through_a_program = super::through_a_program::Asking {
+        config,
+        roster: &roster,
+        workplace,
+        contacts: &member_contacts,
+        invited: &invitations,
+        sitting,
+        period,
+    }
+    .invitations()?;
+    invitations.extend(through_a_program);
     invitations.sort_by_key(OrganizationInvitation::key);
 
     // 4. Assigned work and the liberal acts of the period.
@@ -1889,27 +2363,28 @@ pub fn resolve_organization_period(
     let mut assigned_work = Vec::new();
     let mut observations = MeetingObservations::default();
     for member in roster.members() {
-        // A slice gives the organization no practice hours of its own (ADR348 R7).
-        if member.role == MemberRole::Organizer
-            || member.joined_period >= period
-            || member.slice.is_some()
-        {
+        // A crew gives the organization no practice hours of its own (ADR348 R7).
+        if !member.is_assigned() || member.joined_period >= period {
             continue;
         }
         // A member City PD holds gives no hours, and their assignment lapses (ADR344 R1).
         if held_members.contains(&member.id.to_bytes()) {
             continue;
         }
-        let Some(row) = facts.get(&member.household) else {
-            continue;
+        let free = if member.slice.is_some() {
+            free_out_of_a_crew(workplace.slices, &book.roster, member, began)
+        } else {
+            let Some(row) = facts.get(&member.household) else {
+                continue;
+            };
+            let spent = sum_hours(uses.iter().copied().filter(|usage| {
+                bindings.iter().any(|binding| {
+                    binding.contributor_id == usage.contributor_id
+                        && binding.principal_id == member.household
+                })
+            }))?;
+            row.contribution_free_hours.saturating_sub(spent)
         };
-        let spent = sum_hours(uses.iter().copied().filter(|usage| {
-            bindings.iter().any(|binding| {
-                binding.contributor_id == usage.contributor_id
-                    && binding.principal_id == member.household
-            })
-        }))?;
-        let free = row.contribution_free_hours.saturating_sub(spent);
         let assigned_hours = terms.member_assignment_hours;
         let delivered_hours = assigned_hours.min(free);
         assigned_work.push(OrganizerAssignedWorkRow {
@@ -1951,13 +2426,54 @@ pub fn resolve_organization_period(
         &(config.campaign_id, organization, period, decision_digest),
     )?;
     // The meeting's receipt names each member slice that gave contact hours (ADR363 R2).
-    let mut roster = naming::name_the_involved(config, &journal, roster)?;
+    let roster = naming::name_the_involved(config, &journal, roster)?;
+    let stood: Vec<_> = opening.standing_calls().collect();
+    let mut roster = naming::name_the_walkout(
+        config,
+        roster,
+        &stood,
+        opening_journal,
+        workplace.walked_out,
+        &held_members,
+    )?;
     for giver in member_contacts.iter().flat_map(|row| &row.hours) {
         roster = roster
             .name(giver.member, meeting_receipt)
             .map_err(|_| OrganizerError::InvalidState)?;
     }
-    let organizing_demands = demands_after(book, &journal, state.strike_call, period);
+    // The turn goes into each learner's year, and a year that is complete makes a cadre (ADR503).
+    let worked = assigned_work
+        .iter()
+        .filter(|row| row.delivered_hours == row.assigned_hours)
+        .map(|row| row.member)
+        .collect();
+    let taken_up = rows
+        .iter()
+        .filter(|row| {
+            row.choice == MeetingChoice::Struggle
+                && row.key.kind == LiberalActKind::SkippedAssignedWork
+        })
+        .map(|row| row.key.member)
+        .collect();
+    let struck = super::cadre::struck_members(config, &state, &journal, &roster)?;
+    let (roster, learners) = super::cadre::count(
+        &roster,
+        &super::cadre::LearningTurn {
+            period,
+            held: &held_members,
+            began,
+            worked: &worked,
+            struggled: &taken_up,
+            struck: &struck,
+        },
+    )?;
+    let roster = super::full_time::next(
+        &roster,
+        &off_the_job,
+        accepted.map(|commitment| &commitment.command.meeting),
+        next_period,
+    );
+    let organizing_demands = demands_after(book, &journal, &called, period);
     journal.meeting = Some(OrganizerMeetingReceipt {
         receipt_id: meeting_receipt,
         period,
@@ -1974,6 +2490,10 @@ pub fn resolve_organization_period(
         acts,
         detentions: detention_rows,
         member_contacts,
+        learners,
+        full_time: off_the_job,
+        members_give: ordered_hours,
+        hours_left_over,
     });
     state.organization = Some(OrganizationBook {
         // Each receipt of the period documents the members it involves.

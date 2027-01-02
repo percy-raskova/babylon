@@ -112,6 +112,7 @@ use crate::MaterialCatalog;
 use crate::MemberLaborUseReceipt;
 use crate::MoneyTransferReceipt;
 use crate::OrderReceipt;
+use crate::PreferenceTaking;
 use crate::PriceReceipt;
 use crate::ProcurementReceipt;
 use crate::ProductionPlanReceipt;
@@ -124,6 +125,7 @@ use crate::ServiceMarketReceipt;
 use crate::ServiceOrder;
 use crate::ServiceOutputReceipt;
 use crate::ServicePerformanceReceipt;
+use crate::ShareMarket;
 use crate::StaffingMemberReceipt;
 use crate::StaffingState;
 use crate::TaxReceipt;
@@ -148,13 +150,43 @@ pub struct ProcessOutput {
     pub quantity_per_batch: u64,
 }
 
-/// One Leontief material-input coefficient in exact units per batch.
+/// How much of a workplace's work stops for the part of an input it doesn't have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum InputStop {
+    /// Every batch without the input is a batch not made.
+    All = 1,
+    /// One in two of the batches without the input is still made.
+    Half = 2,
+    /// The work goes on without the input.
+    None = 3,
+}
+
+impl InputStop {
+    /// The batches made of the `wanted`, where the input covers `covered` of them. Half of an odd number of batches
+    /// is rounded down.
+    #[must_use]
+    pub const fn batches(self, wanted: u64, covered: u64) -> u64 {
+        if covered >= wanted {
+            return wanted;
+        }
+        match self {
+            Self::All => covered,
+            Self::Half => covered + (wanted - covered) / 2,
+            Self::None => wanted,
+        }
+    }
+}
+
+/// One material-input coefficient in exact units per batch, and what stops where the input is short.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InputOutputCoefficient {
     pub process_id: ProcessId,
     pub good_id: GoodId,
     pub unit_id: UnitId,
     pub quantity_per_batch: u64,
+    /// `All` is the rule of fixed proportions.
+    pub stops: InputStop,
 }
 
 /// Exact labor-time required for one process batch.
@@ -163,6 +195,39 @@ pub struct LaborCoefficient {
     pub process_id: ProcessId,
     pub unit_id: UnitId,
     pub quantity_per_batch: u64,
+}
+
+/// How the accounts of labour (ADR461) and the reading of classes (ADR425) take one trade's workplaces.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TradeTerms {
+    /// The part of its hours that makes value and goes into what it makes, in ten-thousandths; the rest is given to
+    /// lending, renting out or guarding, which store nothing (ADR322 H2, the Director's pick of 2026-11-23). None
+    /// for a trade that no price pays for, public provision: it stands in no account, and its goods store all.
+    pub making_bps: Option<u16>,
+    /// Whether it sells a service, which is used as it is made.
+    pub sells_a_service: bool,
+    /// How pay is spread over the people of one of its workplaces: the pay of each equal part of them, lowest first,
+    /// on any scale. Empty where all are paid the same.
+    pub pay: Vec<u32>,
+    /// Its workplaces.
+    pub sites: Vec<SiteId>,
+}
+
+impl TradeTerms {
+    /// Every hour.
+    pub const WHOLE_BPS: u16 = 10_000;
+
+    /// Whether `pay` can stand for the parts of a workplace: no pay of nothing, and the lowest first.
+    #[must_use]
+    pub fn is_a_spread(pay: &[u32]) -> bool {
+        pay.first().is_none_or(|least| *least > 0) && pay.is_sorted()
+    }
+
+    /// Whether its figures can be read: a part of its hours no larger than all of them, and a spread of pay.
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        self.making_bps.is_none_or(|bps| bps <= Self::WHOLE_BPS) && Self::is_a_spread(&self.pay)
+    }
 }
 
 /// Exact on-hand inventory at one site.
@@ -618,6 +683,14 @@ impl MaterialCircuitState {
         };
         e.financial.has_debt()
     }
+    /// 300 added to the version: the share market.
+    #[must_use]
+    pub fn share_market(&self) -> Option<&ShareMarket> {
+        let CircuitAccounting::Monetary(e) = &self.accounting else {
+            return None;
+        };
+        e.financial.share_market.as_ref()
+    }
     /// Version 25 or 26: a budget in proportion, a program or a layoff record.
     #[must_use]
     pub fn has_public_program_extension(&self) -> bool {
@@ -709,7 +782,9 @@ impl MaterialCircuitState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum MaterialCircuitError {
+    ShareMarketInvariant = 42,
     HousingInvariant = 40,
+    StreetInvariant = 41,
     PublicProgramInvariant = 39,
     CompanyPortfolioEvidence = 35,
     CompanyPortfolioSelection = 36,
@@ -797,6 +872,8 @@ impl TryFrom<u16> for MaterialCircuitError {
             38 => Ok(Self::MarketClearingInvariant),
             39 => Ok(Self::PublicProgramInvariant),
             40 => Ok(Self::HousingInvariant),
+            41 => Ok(Self::StreetInvariant),
+            42 => Ok(Self::ShareMarketInvariant),
             36 => Ok(Self::CompanyPortfolioSelection),
             _ => Err(UnknownMaterialCircuitErrorCode(value)),
         }
@@ -835,6 +912,8 @@ pub struct MaterialCircuitTransition {
     pub public_budgets: Vec<PublicBudgetReceipt>,
     /// One row for each program and recipient, in (program key, recipient) order.
     pub public_programs: Vec<PublicProgramReceipt>,
+    /// What a preference took out of each program's payment to each account (ADR480), in the dues' order.
+    pub preference_takings: Vec<PreferenceTaking>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_basis: Vec<CompanyBasisMovement>,

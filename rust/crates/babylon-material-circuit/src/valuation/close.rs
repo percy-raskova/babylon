@@ -6,6 +6,7 @@ use super::IncomeReceipt;
 use super::IncomeStatement;
 use super::Result;
 use super::{CompanyBasisAsset, CompanyBasisMovement, CompanySale};
+use crate::equipment::need::SoldFor;
 use crate::payments::AttendanceLedger;
 use crate::payments::LaborUse;
 use crate::AgencyAttendanceOutcome;
@@ -42,6 +43,8 @@ pub(crate) struct CostClose {
     pub(super) goods: GoodsCostLedger,
     /// Household orders whose goods are used at the purchase and never stocked: wants.
     used_at_purchase: BTreeSet<OrderId>,
+    /// What a unit of each seller's product really sold for in the period, once its markets are over.
+    pub(crate) sold_for: SoldFor,
 }
 pub(super) struct ActiveCosts {
     pub(super) company_basis: Option<Vec<CompanyBasisMovement>>,
@@ -52,6 +55,8 @@ pub(super) struct ActiveCosts {
     /// What each workplace set aside for equipment at this close before its owners were paid (PER-370). It is
     /// a part of the workplace's earnings and of its cash, and no account of its own.
     pub(super) funds: BTreeMap<AccountId, Currency>,
+    /// The money of machines a workplace let go, which goes back to its owners (ADR463).
+    pub(super) released: BTreeMap<AccountId, Currency>,
 }
 
 impl CostClose {
@@ -96,6 +101,7 @@ impl CostClose {
                 contributions: BTreeMap::new(),
                 distributions: BTreeMap::new(),
                 funds: BTreeMap::new(),
+                released: BTreeMap::new(),
                 income: economy
                     .costs
                     .accounts
@@ -111,6 +117,7 @@ impl CostClose {
             goods: GoodsCostLedger::default(),
             attendance: AttendanceLedger::default(),
             used_at_purchase: BTreeSet::new(),
+            sold_for: BTreeMap::new(),
         }
     }
 
@@ -953,6 +960,7 @@ mod funded_wage_tests {
             aged: BTreeSet::new(),
             goods: GoodsCostLedger::default(),
             used_at_purchase: BTreeSet::new(),
+            sold_for: BTreeMap::new(),
         };
         let (wages, hours) = costs
             .funded_wage(SiteId::from_bytes([7; 32]), UnitId::from_bytes([2; 32]))

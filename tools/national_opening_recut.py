@@ -31,17 +31,24 @@ from typing import Final, Literal
 from make_national_county_reference import ROOT, ReferenceBuildError
 
 ACCOUNTS_PATH: Final = (
-    ROOT / "src/babylon/data/reference/economy/national_trade_accounts_2024.csv.gz"
+    ROOT / "src/babylon/data/reference/economy/national_carved_accounts_2024.csv.gz"
 )
 CENSUS_PATH: Final = ROOT / "src/babylon/data/reference/economy/national_opening_census_v13.json.gz"
 
 TRADES: Final[tuple[str, ...]] = (
     "food",
     "extraction",
+    "copper",
+    "chips",
+    "iron_ore",
+    "steel",
+    "lithium",
+    "cobalt",
     "energy_utilities",
     "manufacturing",
     "consumer_goods",
     "capital_goods",
+    "cars",
     "construction_housing",
     "distribution_transport",
     "household_services",
@@ -53,6 +60,13 @@ PRODUCT: Final[Mapping[str, str]] = MappingProxyType(
     {
         "food": "food",
         "extraction": "resources",
+        "copper": "copper",
+        "chips": "chips",
+        "iron_ore": "iron_ore",
+        "steel": "steel",
+        "lithium": "lithium",
+        "cobalt": "cobalt",
+        "cars": "cars",
         "energy_utilities": "utility",
         "manufacturing": "materials",
         "consumer_goods": "consumer_goods",
@@ -122,27 +136,52 @@ class Economy:
     household_needs: tuple[str, ...]
     place_services: frozenset[str]
     power_trade: str | None = None
+    # The trades of one material, which only workplaces buy.
+    material_trades: frozenset[str] = frozenset()
 
 
 TWELVE: Final = Economy(
     trades=TRADES,
     product=PRODUCT,
-    storable=frozenset({"food", "resources", "materials", "consumer_goods", "equipment"}),
+    storable=frozenset(
+        {
+            "food",
+            "resources",
+            "copper",
+            "chips",
+            "iron_ore",
+            "steel",
+            "lithium",
+            "cobalt",
+            "materials",
+            "consumer_goods",
+            "cars",
+            "equipment",
+        }
+    ),
     shop_trade="distribution_transport",
     public_trade="public_provisioning",
     capital_trade="capital_goods",
     extraction_trade="extraction",
-    shop_goods=frozenset({"food", "materials", "consumer_goods"}),
+    shop_goods=frozenset({"food", "materials", "consumer_goods", "cars"}),
     person_needs=("food", "utility", "household_services"),
     household_needs=("materials", "housing"),
     place_services=frozenset({"housing", "household_services", "public_provision"}),
     power_trade="energy_utilities",
+    material_trades=frozenset({"copper", "chips", "iron_ore", "steel", "lithium", "cobalt"}),
 )
 
 _WORKERS_PER_MACHINE: Final[Mapping[str, int]] = MappingProxyType(
     {
         "food": 4,
         "extraction": 4,
+        "copper": 4,
+        "chips": 4,
+        "iron_ore": 4,
+        "steel": 4,
+        "lithium": 4,
+        "cobalt": 4,
+        "cars": 4,
         "energy_utilities": 4,
         "manufacturing": 4,
         "consumer_goods": 4,
@@ -173,6 +212,21 @@ def machine_lives(template: Path = LIVES_TEMPLATE) -> Mapping[str, int]:
     )
 
 
+def import_origins(template: Path = LIVES_TEMPLATE) -> Mapping[str, Mapping[str, Fraction]]:
+    """The goods whose real sellers abroad are named, each region's part of what the country takes from abroad, from
+    the template's `[markets.import_origins]` table. The scenario carries the table as written, so the game deals its
+    buyers by the same parts."""
+    rows = tomllib.loads(template.read_text(encoding="utf-8"))["markets"]["import_origins"]
+    return MappingProxyType(
+        {
+            good: MappingProxyType(
+                {region: Fraction(bps, 10_000) for region, bps in sorted(parts.items())}
+            )
+            for good, parts in sorted(rows.items())
+        }
+    )
+
+
 def _default_service_stage() -> Mapping[str, int]:
     return MappingProxyType(
         {
@@ -198,17 +252,38 @@ class Settings:
         "food",
         "materials",
         "consumer_goods",
+        "cars",
         "utility",
         "housing",
         "business_services",
         "household_services",
         "leisure",
         "resources",
+        "copper",
+        "chips",
+        "iron_ore",
+        "steel",
+        "lithium",
+        "cobalt",
     )
     # 2. The products that cross a border (ruling 2: V8, K1, E2). A service crosses between
     # businesses only.
     crossing: frozenset[str] = frozenset(
-        {"food", "resources", "materials", "consumer_goods", "equipment", "business_services"}
+        {
+            "food",
+            "resources",
+            "copper",
+            "chips",
+            "iron_ore",
+            "steel",
+            "lithium",
+            "cobalt",
+            "materials",
+            "consumer_goods",
+            "cars",
+            "equipment",
+            "business_services",
+        }
     )
     # 3. The benefit's rule (ruling 3: V3 by its road (b), E8, D2): the compiler works the
     # amounts out.
@@ -251,6 +326,9 @@ class Settings:
     work_hours_per_person: int = 160
     workers_per_machine: Mapping[str, int] = field(default_factory=lambda: _WORKERS_PER_MACHINE)
     machine_lives: Mapping[str, int] = field(default_factory=machine_lives)
+    # The goods whose sellers abroad are the country's real ones, by region (the land and raw materials design,
+    # step 4): the census's rotation names no region for them.
+    import_origins: Mapping[str, Mapping[str, Fraction]] = field(default_factory=import_origins)
     days_per_period: int = 28
     public_fee_micros: int = 1_000_000
     laid_off_wage_share_bps: int = 5_000
@@ -627,10 +705,13 @@ _PLACE_TRADE_FIELDS: Final = (
     "working_owner_persons",
 )
 _REGION_FIELDS: Final = ("employed", "households", "labor_force", "persons", "wage_micros")
-_SHOP_GOODS: Final = ("consumer_goods", "food", "materials")
-_ASSIGNED_GOODS: Final = ("consumer_goods", "equipment", "food", "materials", "resources")
+# The stored goods a buyer takes from one region abroad. A good whose real sellers are named (`import_origins`) comes
+# from each of them, so the census records no region for it.
+_SHOP_GOODS: Final = ("food", "materials")
+_ASSIGNED_GOODS: Final = ("equipment", "food", "materials", "resources")
 _SELLER_PRODUCTS: Final = (
     "business_services",
+    "cars",
     "consumer_goods",
     "food",
     "household_services",
@@ -748,9 +829,7 @@ def _read_place(label: str, value: object, regions: Mapping[str, Region]) -> Pla
         spath = f"{path}.sellers.{census_key}"
         wages = _object(sellers_block[census_key], spath, _SELLERS_NEEDED, _SELLER_PRODUCTS)
         apath = f"{path}.abroad.{census_key}"
-        regions_of = _object(
-            abroad_block[census_key], apath, ("consumer_goods", "food"), _SHOP_GOODS
-        )
+        regions_of = _object(abroad_block[census_key], apath, ("food",), _SHOP_GOODS)
         row: dict[str, Seller] = {}
         for product in _SELLER_PRODUCTS:
             if product not in wages:

@@ -1,9 +1,9 @@
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::{
     CapacityRow, CommodityDefinition, CommodityKind, CorridorCapacity, CorridorId,
-    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, LogisticsNodeId,
-    OrderAccessMode, ProcessOutput, ProductionCommitment, RouteId, RouteStage, RouteStageCapacity,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport,
+    InputOutputCoefficient, InputStop, InventoryRow, LaborCapacityRow, LaborCoefficient,
+    LogisticsNodeId, OrderAccessMode, ProcessOutput, ProductionCommitment, RouteId, RouteStage,
+    RouteStageCapacity, SiteLogisticsNode, SupplierRoute, SupplierTransport,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
 
@@ -12,8 +12,12 @@ use super::balance;
 use super::balance::{CompletedMaterialBalance, ProductionMaterialBalanceRow};
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_material::MichiganDeliveryPreset;
+use crate::recorded_labor::{
+    LaborNode, RecordedLaborError, RecordedLaborLedger, RecordedLaborPeriod,
+};
 use babylon_material_circuit::{
-    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OrderRow, ProcessId, SiteId, UnitId,
+    AdjustmentReceipt, GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OrderRow, ProcessId,
+    SiteId, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeSet;
@@ -30,6 +34,7 @@ use babylon_material_circuit::FinancialInstitutions;
 use babylon_material_circuit::HouseholdTimeAccounting;
 use babylon_material_circuit::InstallationDecisionReceipt;
 use babylon_material_circuit::LaborCompensation;
+use babylon_material_circuit::MachineSize;
 use babylon_material_circuit::StaffingMemberId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_world;
@@ -51,6 +56,7 @@ fn empty_state() -> Parts {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
+            trades: vec![],
             labor_coefficients: vec![],
             commodities: vec![],
             supplier_routes: vec![],
@@ -210,6 +216,7 @@ fn production_state(specs: &[(u8, u64, u64, u64)], opening: u64) -> Parts {
             good_id: inventory.good_id,
             unit_id: inventory.unit_id,
             quantity_per_batch: input,
+            stops: InputStop::All,
         });
         catalog.labor_coefficients.push(LaborCoefficient {
             process_id,
@@ -901,6 +908,7 @@ fn retail_state() -> Parts {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![],
         supplier_routes: vec![],
@@ -1668,6 +1676,129 @@ fn actual_service_stages_project_only_durable_inventory_and_refuse_missing_perfo
     assert!(project(&evidence).is_err());
 }
 
+/// What the labor records make of the pair's period. Where they admit it, the hours they leave read back as they were.
+fn labor(pair: &Pair) -> Result<RecordedLaborPeriod, RecordedLaborError> {
+    let register = |state: &MaterialCircuitState| {
+        MaterialWorldRegister::try_new(&pair.3, state.period - 1, state.clone())
+            .expect("the authored fixture satisfies the constructor invariants")
+    };
+    let (opening, closing) = (register(&pair.0), register(&pair.1));
+    let mut ledger = RecordedLaborLedger::from_foundation(&pair.3, [7; 32], &opening)?;
+    let period = ledger.advance(&pair.3, &opening, &closing, &pair.2)?;
+    let stored = ledger.checkpoint()?;
+    let restored = RecordedLaborLedger::restore_checkpoint(
+        &pair.3,
+        [7; 32],
+        &closing,
+        &stored.bytes,
+        stored.sha256,
+    )?;
+    assert_eq!(restored.checkpoint()?, stored);
+    Ok(period)
+}
+
+#[test]
+fn work_done_without_a_good_and_a_service_is_in_the_view_and_the_labor_records() {
+    let (catalog, state) = super::super::services_fixture::lacking();
+    let opening = super::super::services_fixture::funded(&catalog, state);
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &opening)
+        .expect("the period closes");
+    // A world without a market has no table for these rows in its stored receipts, so they are handed over as they are.
+    let receipts = MaterialTickReceipts {
+        production: closed.production,
+        adjustments: closed.adjustments,
+        service_outputs: closed.service_outputs,
+        service_performance: closed.service_performance,
+        labor_use: closed.labor_use,
+        member_labor_use: closed.member_labor_use,
+        money_transfers: closed.money_transfers,
+        ..crate::test_support::material_receipts(opening.period)
+    };
+    let evidence = (opening, closed.state, receipts, catalog);
+    let id = |byte| [byte; 32];
+    let lacked: Vec<_> = evidence
+        .2
+        .adjustments
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::WentWithout(row) => Some((row.process_id, row.good_id, row.units)),
+            _ => None,
+        })
+        .collect();
+    // One unit of fuel of the two that two batches take, and the service of the one batch that needs it.
+    assert_eq!(
+        lacked,
+        [
+            (ProcessId::from_bytes(id(1)), GoodId::from_bytes(id(4)), 1),
+            (ProcessId::from_bytes(id(3)), GoodId::from_bytes(id(2)), 1),
+        ]
+    );
+    let made = |process| {
+        evidence
+            .2
+            .production
+            .iter()
+            .find(|row| row.process_id == ProcessId::from_bytes(id(process)))
+            .map_or(0, |row| row.produced_batches)
+    };
+    assert_eq!([made(1), made(2), made(3)], [2, 0, 1]);
+    validate(&evidence).expect("the period's reader admits work done without a good");
+    let balance = complete(&evidence);
+    conserved(&balance);
+    // The one unit of fuel there was is used; nothing is used that wasn't there.
+    assert_eq!(balance.rows.iter().map(|row| row.consumed).sum::<u64>(), 1);
+    let records = labor(&evidence).expect("the labor records admit work done without a good");
+    let used = |site, good| {
+        let stock = LaborNode::site(
+            SiteId::from_bytes(id(site)),
+            GoodId::from_bytes(id(good)),
+            UnitId::from_bytes(id(good)),
+        );
+        records
+            .edges
+            .iter()
+            .filter(|edge| edge.source == stock)
+            .map(|edge| edge.quantity)
+            .sum::<u64>()
+    };
+    assert_eq!([used(1, 4), used(3, 2)], [1, 0]);
+    assert_eq!(
+        records.opening_recorded_micro_hours + records.direct_micro_hours,
+        records.closing_recorded_micro_hours + records.released_micro_hours
+    );
+
+    // A lack left out, one too many or one too few is refused by both, so the rows say exactly what happened.
+    let changed = |change: &dyn Fn(&mut Vec<AdjustmentReceipt>, usize)| {
+        for (at, _) in evidence
+            .2
+            .adjustments
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| matches!(row, AdjustmentReceipt::WentWithout(_)))
+        {
+            let mut told = evidence.clone();
+            change(&mut told.2.adjustments, at);
+            assert!(project(&told).is_err(), "the view admits row {at} changed");
+            assert!(
+                labor(&told).is_err(),
+                "the labor records admit row {at} changed"
+            );
+        }
+    };
+    changed(&|rows, at| {
+        rows.remove(at);
+    });
+    changed(&|rows, at| {
+        if let AdjustmentReceipt::WentWithout(row) = &mut rows[at] {
+            row.units += 1;
+        }
+    });
+    changed(&|rows, at| {
+        let twice = rows[at].clone();
+        rows.push(twice);
+    });
+}
+
 #[test]
 fn actual_recurring_services_authenticate_paid_household_satisfaction_without_pantry() {
     let (catalog, state) =
@@ -1916,6 +2047,37 @@ fn installation_decision_must_join_current_plan_and_post_wear_position() {
         assert!(changed.2.installation_decisions[0].validate().is_ok());
         assert!(project(&changed).is_err());
     }
+}
+
+/// Growth out of surplus (ADR463): a business that meant at the last close to have more machines than its plan runs
+/// asks for that many, and for no more and no fewer.
+#[test]
+fn installation_decision_aims_at_the_size_the_business_meant_to_have() {
+    let evidence = pair(super::super::equipment_fixture::opening());
+    let decision = evidence.2.installation_decisions[0].clone();
+    let asks = |size: u64, target: u64| {
+        let mut changed = evidence.clone();
+        changed
+            .0
+            .capacity_reservations
+            .equipment
+            .sizes
+            .push(MachineSize {
+                process_id: decision.process_id,
+                units: size,
+            });
+        let held = decision.installed_units + decision.pending_units;
+        let row = &mut changed.2.installation_decisions[0];
+        row.target_units = target;
+        row.requested_units = target.saturating_sub(held);
+        assert!(row.validate().is_ok());
+        project(&changed).is_ok()
+    };
+    let plan = decision.target_units;
+    assert!(asks(plan + 1, plan + 1));
+    assert!(!asks(plan + 1, plan));
+    assert!(!asks(plan + 1, plan + 2));
+    assert!(asks(plan - 1, plan));
 }
 
 #[test]

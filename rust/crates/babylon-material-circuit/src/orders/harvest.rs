@@ -1,12 +1,15 @@
 //! A harvest from common land (ADR441), handed to the households of the place where it was grown just before they
 //! use what they have. Those that would go without the good take first, by what each is short of; what is over goes
 //! to all that need it, by their need. It carries no cost: nobody bought its seed and nobody was paid.
+//!
+//! A service that members give, like care, is handed out the same way once the paid providers are done. It can't be
+//! kept, so only those who would go without take any.
 
 use super::model::{CommonHarvestOrder, PeriodOrders};
 use super::receipts::{CommonHarvestReceipt, OrderReceipt};
 use crate::{
-    recurring, CircuitAccounting, FinalDemandPrincipalId, HouseholdConsumptionReceipt,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    recurring, services, CircuitAccounting, FinalDemandPrincipalId, HouseholdConsumptionReceipt,
+    HouseholdServiceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -72,12 +75,76 @@ pub(crate) fn share_harvests(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
     orders: Option<&PeriodOrders>,
+    services: &[HouseholdServiceReceipt],
 ) -> Result<Vec<OrderReceipt>> {
     let mut receipts = Vec::new();
     for harvest in orders.iter().flat_map(|orders| &orders.common_harvests) {
-        receipts.extend(share_harvest(catalog, state, harvest)?);
+        receipts.extend(
+            if services::is_service(catalog, harvest.good_id, harvest.unit_id) {
+                share_service(state, harvest, services)
+            } else {
+                share_harvest(catalog, state, harvest)
+            }?,
+        );
     }
     Ok(receipts)
+}
+
+/// The households that live where `harvest` is handed out.
+fn neighbors(
+    state: &MaterialCircuitState,
+    harvest: &CommonHarvestOrder,
+) -> BTreeSet<FinalDemandPrincipalId> {
+    let homes = state.final_demand_principals.iter();
+    homes
+        .filter(|row| row.location == harvest.location)
+        .map(|row| row.id)
+        .collect()
+}
+
+/// Hand a service to those who are short of it after `services`, by what each is short of, each hour of it with what it
+/// gave. What is over is not given.
+fn share_service(
+    state: &MaterialCircuitState,
+    harvest: &CommonHarvestOrder,
+    services: &[HouseholdServiceReceipt],
+) -> Result<Vec<OrderReceipt>> {
+    let neighbors = neighbors(state, harvest);
+    let short: Vec<_> = services
+        .iter()
+        .filter(|row| {
+            (row.good_id, row.unit_id) == (harvest.good_id, harvest.unit_id)
+                && row.unmet_quantity > 0
+                && neighbors.contains(&row.principal_id)
+        })
+        .collect();
+    let missing: Vec<_> = short.iter().map(|row| row.unmet_quantity).collect();
+    Ok(short
+        .iter()
+        .zip(service_parts(harvest.quantity, harvest.hours, &missing)?)
+        .filter(|(_, (quantity, _))| *quantity > 0)
+        .map(|(row, (quantity, hours))| {
+            OrderReceipt::CommonHarvest(CommonHarvestReceipt {
+                period: state.period,
+                household: row.principal_id,
+                good_id: harvest.good_id,
+                unit_id: harvest.unit_id,
+                quantity,
+                hours,
+            })
+        })
+        .collect())
+}
+
+/// The part of a service of `quantity` and `hours` that goes to each of those who are `missing` some, and its hours.
+fn service_parts(quantity: u64, hours: u64, missing: &[u64]) -> Result<Vec<(u64, u64)>> {
+    let whole = |number: u128| u64::try_from(number).map_err(|_| MaterialCircuitError::Arithmetic);
+    let short: u128 = missing.iter().copied().map(u128::from).sum();
+    let given = u128::from(quantity).min(short);
+    let hours = u128::from(hours) * given / u128::from(quantity.max(1));
+    let taken = part(whole(given)?, missing)?;
+    let hours = part(whole(hours)?, &taken)?;
+    Ok(taken.into_iter().zip(hours).collect())
 }
 
 fn share_harvest(
@@ -86,12 +153,7 @@ fn share_harvest(
     harvest: &CommonHarvestOrder,
 ) -> Result<Vec<OrderReceipt>> {
     let period = state.period;
-    let neighbors: BTreeSet<FinalDemandPrincipalId> = state
-        .final_demand_principals
-        .iter()
-        .filter(|row| row.location == harvest.location)
-        .map(|row| row.id)
-        .collect();
+    let neighbors = neighbors(state, harvest);
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
@@ -179,5 +241,19 @@ mod tests {
             u64::MAX
         );
         assert_eq!(taken(5, &[]), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn care_goes_to_those_short_of_it_and_what_is_over_is_not_given() {
+        let parts = |quantity, hours, missing: &[u64]| {
+            service_parts(quantity, hours, missing).expect("in range")
+        };
+        assert_eq!(parts(30, 60, &[0, 40, 20]), [(0, 0), (20, 40), (10, 20)]);
+        assert_eq!(
+            parts(100, 50, &[40, 20]),
+            [(40, 20), (20, 10)],
+            "forty of the hundred, and their hours, stay ungiven"
+        );
+        assert_eq!(parts(10, 10, &[]), []);
     }
 }

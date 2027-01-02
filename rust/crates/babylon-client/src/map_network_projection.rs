@@ -7,9 +7,8 @@ use crate::map_economy_lens::MaterialGoodKey;
 use crate::observer::ObserverSession;
 use crate::observer_ui::ObserverFrame;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_persistence::production_observation::{
-    ProductionSite, ProductionSiteRole, ProductionSnapshot,
-};
+use babylon_kernel::geography::CountyGeoid;
+use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -96,22 +95,15 @@ fn sector_matches(
     sites: &BTreeMap<&str, &ProductionSite>,
     filter: NetworkSector,
 ) -> bool {
-    if filter == NetworkSector::All {
+    let NetworkSector::Family(family) = filter else {
         return true;
-    }
-    let Endpoint::Site(id) = endpoint else {
-        return filter == NetworkSector::EndBuyers;
     };
-    let Some(site) = sites.get(id) else {
+    let Endpoint::Site(id) = endpoint else {
         return false;
     };
-    match filter {
-        NetworkSector::Production => site.roles.contains(&ProductionSiteRole::Production),
-        NetworkSector::Retail => site.roles.contains(&ProductionSiteRole::Retail),
-        NetworkSector::Wholesale => site.roles.contains(&ProductionSiteRole::Wholesale),
-        NetworkSector::Maintenance => site.roles.contains(&ProductionSiteRole::Maintenance),
-        _ => super::site_sector(site) == filter,
-    }
+    sites
+        .get(id)
+        .is_some_and(|site| super::family_of(site) == Some(family))
 }
 fn admitted_link(
     link: Link<'_>,
@@ -129,7 +121,7 @@ pub(super) fn project_network(
     frame: &ObserverFrame,
     session: &ObserverSession,
     anchors: &CountyAnchors,
-    selected: Option<usize>,
+    selected: Option<CountyGeoid>,
     sector: NetworkSector,
     good: Option<&MaterialGoodKey>,
 ) -> NetworkProjection {
@@ -151,7 +143,7 @@ pub(super) fn project_network(
         total_links: declarations.len(),
         ..crate::observer_map3d::default()
     };
-    let Some(county) = anchors.selected(selected) else {
+    let Some(county) = selected.and_then(|county| anchors.drawn(county)) else {
         return result;
     };
     result.selected_county = anchors.0.get(county).map(|a| a.name.clone());
@@ -211,13 +203,13 @@ fn add_nodes(
     let labels = commodity_labels(snapshot);
     let mut ranks = BTreeMap::<String, usize>::new();
     for &endpoint in endpoints {
-        let (site_id, caption, sector) = match endpoint {
+        let (site_id, caption, family) = match endpoint {
             Endpoint::Site(id) => {
                 let site = sites[id];
                 (
                     id,
                     super::node_caption(site, workforce.get(id).copied()),
-                    super::site_sector(site),
+                    super::family_of(site),
                 )
             }
             Endpoint::Demand(location) => {
@@ -232,7 +224,7 @@ fn add_nodes(
                 }) else {
                     continue;
                 };
-                (id, format!("{location} · household demand\nPurchases and services; consumption is a separate account\nClick: trace provider · Circuit [P]: needs and fulfillment"), NetworkSector::EndBuyers)
+                (id, format!("{location} · household demand\nPurchases and services; consumption is a separate account\nClick: trace provider · Circuit [P]: needs and fulfillment"), None)
             }
         };
         let location = endpoint.location(sites).expect("declarations were checked");
@@ -263,7 +255,7 @@ fn add_nodes(
                     key,
                     site_id: site_id.to_owned(),
                     county,
-                    sector,
+                    family,
                     position,
                     caption,
                 },

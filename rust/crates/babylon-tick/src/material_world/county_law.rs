@@ -35,6 +35,7 @@ use babylon_practice_contract::{
     CountyMotion, CountyReviewConfig, CountyRollCall, DecisionKind, EventDecision, EventError,
     EventId, LapseReason, LawJurisdiction, LawRegister, LawScope, LawStatus, LawValue, Lever,
     OrganizerConfig, OrganizerPeriodJournalEntries, PerceivedThreat, PeriodEventsError,
+    StreetPolicing,
 };
 
 use std::borrow::Cow;
@@ -187,6 +188,43 @@ pub(crate) fn order_in_force(
     Ok(last.map(|(_, value)| value))
 }
 
+/// How the police of `county` go after the street during `period`, where a row of the county's law sets it (ADR492):
+/// the row in force that took effect last, and of two from one period the later in the register's order. None where no
+/// row is in force.
+///
+/// # Errors
+///
+/// The register's refusals.
+pub(crate) fn policing_in_force(
+    government: &CountyGovernment,
+    county: LawJurisdiction,
+    period: u64,
+) -> Result<Option<StreetPolicing>, MaterialWorldError> {
+    let mut last: Option<(u64, StreetPolicing)> = None;
+    let mut register = None;
+    for row in &government.law.enacted {
+        let LawValue::Policing(value) = row.value else {
+            continue;
+        };
+        if row.jurisdiction != county {
+            continue;
+        }
+        if register.is_none() {
+            register = Some(register_of(Some(government))?);
+        }
+        let status = match &register {
+            Some(register) => register.status_at(row, period)?,
+            None => None,
+        };
+        if status == Some(LawStatus::InForce)
+            && last.is_none_or(|(from, _)| row.effective.from >= from)
+        {
+            last = Some((row.effective.from, value));
+        }
+    }
+    Ok(last.map(|(_, value)| value))
+}
+
 /// The county pay floor in `period`, in millionths of a dollar an hour: the highest of the county's
 /// floors in force for its own workers (design D.4). None where none is.
 ///
@@ -239,12 +277,13 @@ pub(crate) fn relief_in_force(
 
 /// The county's configuration as its relief pays in `period`: the unit price raised to the county
 /// relief in force where that is higher, and the configuration as captured otherwise, so a county
-/// that enacted no relief keeps every byte.
+/// that enacted no relief keeps every byte. The county's session pays by it, and whoever reads or
+/// previews the county's relief reads it here too.
 ///
 /// # Errors
 ///
 /// The register's refusals.
-pub(super) fn relief_config<'config>(
+pub fn relief_config<'config>(
     config: &'config CountyReviewConfig,
     government: Option<&CountyGovernment>,
     period: u64,
@@ -274,8 +313,12 @@ fn economy(state: &MaterialCircuitState) -> Result<&MonetaryCircuit, MaterialWor
     Ok(economy)
 }
 
-fn is_grant(row: &PublicAllocation, account: PublicAccountId) -> bool {
-    row.public_account == account
+fn is_grant(
+    row: &PublicAllocation,
+    account: PublicAccountId,
+    office: Option<PublicAccountId>,
+) -> bool {
+    (row.public_account == account || Some(row.public_account) == office)
         && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
 }
 
@@ -293,12 +336,13 @@ pub(super) fn floor_lifts(
     state: &MaterialCircuitState,
 ) -> Result<Vec<FloorLift>, MaterialWorldError> {
     let economy = economy(state)?;
+    let office = economy.financial.city_office(account);
     let funded = |site: SiteId| {
         economy
             .financial
             .public_allocations
             .iter()
-            .any(|row| is_grant(row, account) && row.recipient == AccountId::Site(site))
+            .any(|row| is_grant(row, account, office) && row.recipient == AccountId::Site(site))
     };
     let mut places: Vec<(SiteId, UnitId)> = economy
         .employment
@@ -363,17 +407,37 @@ pub(super) fn raise_grants(
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Err(CountyReviewRegisterError::Economy.into());
     };
+    let office = economy.financial.city_office(account);
     for lift in lifts {
         let row = economy
             .financial
             .public_allocations
             .iter_mut()
-            .find(|row| is_grant(row, account) && row.recipient == AccountId::Site(lift.site_id))
+            .find(|row| {
+                is_grant(row, account, office) && row.recipient == AccountId::Site(lift.site_id)
+            })
             .ok_or(CountyReviewRegisterError::Economy)?;
         row.amount_per_period = row
             .amount_per_period
             .checked_add(lift.grant_rise)
             .map_err(|_| CountyReviewRegisterError::Arithmetic)?;
+        // The county funds the rise once. Its transfer and the office's
+        // grant describe the two legs of the same wage obligation.
+        if row.public_account != account {
+            let city = row.public_account;
+            let amount = row.amount_per_period;
+            let transfer = economy
+                .financial
+                .public_allocations
+                .iter_mut()
+                .find(|r| {
+                    r.public_account == account
+                        && r.treatment == PublicTransferTreatment::CityOfficeGrant
+                        && r.recipient == AccountId::Public(city)
+                })
+                .ok_or(CountyReviewRegisterError::Economy)?;
+            transfer.amount_per_period = amount;
+        }
     }
     Ok(())
 }

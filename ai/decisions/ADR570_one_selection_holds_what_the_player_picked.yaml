@@ -1,0 +1,178 @@
+ADR570_one_selection_holds_what_the_player_picked:
+  status: accepted
+  date: '2026-12-30'
+  title: One selection holds what the player picked on any screen, by its game identity, and no screen keeps a copy
+  issue: PER-425
+  evidence_class: Designed (interface structure; no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-30: "I'd really like to focus in on the Bevy UI making
+      it all unified, connected, well architecdted", "in a coherent algebra and
+      like show how everything is connected".
+    - >-
+      Director, 2026-12-30, on the design with the market's and the topology's
+      pictures: "Build it this way". S8 is its first screen.
+    - ADR350, whose UI-08 asks for one subject identity and one selection.
+  context: |
+    Twenty places in the client each kept what the player had picked. Seven of
+    them kept a county, in three spellings: a row of the county atlas, a code in
+    a string, and a code in a type. Systems copied one into another each frame,
+    and a screen that nobody copied to stayed on the county it opened with.
+  decision: |
+    S1. ONE PLACE. The resource `Selection` holds what is picked. Every screen
+    reads it and writes it. A screen shows its own image of that pick: the land
+    on the map, a yard in Production, a gate among the ties.
+
+    S2. BY IDENTITY. A thing is kept by the name the game gives it. A row of the
+    atlas is looked up from the county's code where a mesh needs it, and is
+    never kept as the choice.
+
+    S3. NO SCREEN TO SCREEN. A screen never works out another's pick from its
+    own. Two maps out of the same things do not agree about what lies between
+    them: a company picked on the market touches 91 places, and those places
+    hold many other companies. So the pick stays with the things, and each
+    screen maps it for itself.
+
+    S4. ONE AT A TIME. A screen moves its choice here in a commit of its own,
+    and that commit deletes the old one. The county is first. The workplace and
+    the household whose receipt is open are second. The county of the ties plate
+    and the county of the money map are third. The company of the share market
+    is fourth, and opening a company's accounts in the money map picks it too.
+
+    S5. A THING IS SOMEWHERE. Picking a workplace stands the player in its
+    county, or in none when it is abroad. Standing in another county lets go of
+    the workplace, and picking another workplace lets go of the household. A
+    company is in many places at once, so it stays picked wherever the player
+    goes, until another is picked. The map and Production open the county that
+    the player stands in. They let go of a workplace elsewhere and of nothing
+    else, so a household group can be followed through both.
+
+    S6. THE BAR SAYS IT. One bar at the foot of every workspace names what is
+    picked, with one number of it from each screen, out of what that screen
+    itself has read. A press on a number goes to its screen, at the same thing.
+    A press on the name lets go of it, one step at a time. The thing nearest to
+    the player leads: the plant, else the company, else the county, else the
+    whole country. Where a screen has no number, words say why. In the
+    organization's view the bar tells what is in the papers and the public
+    totals of Wayne, and never where a company's plants stand (UI-09). It names
+    the company that holds a workplace only by S8.
+    In a small window the picked name is cut and no figure is, since a figure that
+    is cut reads as another figure. What is picked is named once: the market's
+    cell doesn't say the name of a picked company again.
+
+    S7. A NAME PICKS. A page of the organization keeps no way of its own to a
+    workplace. The workplace's name on a card is a link that picks it, and the
+    bar says what the organization knows of it: its name, the people at work
+    there, who of ours is among them and what an hour is paid. Our own workplace in the list of groups and places
+    is picked the same way.
+    A pick goes along into the full view. Back in the organization's view it is
+    let go, because the full view has workplaces that the organization doesn't
+    know.
+
+    S8. A COMPANY HAS A PAGE. It is a plate of the market, for the company that
+    is picked, and any screen that names a company leads there. The papers print
+    its price, its profit in an hour of its crews' work, and the six causes of
+    the price's move, which add up to the move. The list of its workplaces and
+    its owners stay in the full view. The organization's view lists those of its
+    workplaces that the organization knows from the inside, says how it knows
+    them, and says that the papers don't list the rest. A workplace is known
+    from the inside when it is our own, when a member works there, or when we
+    have investigated it. The snapshot carries the company of those workplaces
+    and of no other, so the client has nothing to hide.
+    A walkout can be called from the page. The page shows the same forecast as
+    the cards of Where to strike, by the same function, and beside it the
+    workplace's part in the company's hours of work. A press puts the call in
+    the plan of the turn, as a card does, and the player signs it there. Shares
+    are never bought or sold.
+    Where the list of workplaces is short, the page sets what an hour of work
+    makes the owner beside every other company of the trade, the trade and the
+    whole market. Over many companies that is all of their profit over all of
+    their hours.
+
+    S9. A REGION ABROAD IS A THING. A country or a group of countries abroad is
+    picked by its name on the Earth's sheet, on Money and on the three pages of
+    the organization that name them: the world abroad, the head of the empire and
+    the contradictions. It is in no county, so the player who picks it stands in
+    none, and standing in a county lets go of it. The sheet of the day then looks
+    at the Earth and Money at the whole country. The bar says what the region
+    sent here, what it paid owners here, who holds it, since when it is free, and
+    what an hour of its work buys. Both views know who holds a region, from the
+    organization's page about the world abroad or else from everybody's hours.
+    The market has the plants there that owners here hold (ADR560), which are the
+    region as the market sees it, so a press on either picks both. Another region
+    lets go of the plants in the first. Work lists the workplaces of the region.
+    The topology is of one county and has no part for a region. A region has one
+    name on every screen, and one inside a sentence.
+
+    S10. THE WIKI LEADS OUT. The title of a page picks what the page is about, and
+    so does the name of a county, a workplace or a company in its cards. The page
+    stays open and the bar shows what was picked, so the player reads on or goes
+    where the bar leads. Going to the map closes the page, which lies over it. A
+    card marks what it names, and the page decides whether the view may pick it:
+    a workplace that the organization doesn't know stays plain words. A household
+    group is still named in words alone, because the page has no key of its own
+    for one.
+  alternatives_rejected:
+    - >-
+      A region that stays picked like a company while the player goes from county
+      to county: the bar would have two things to tell in one cell, and each
+      number would need words for whose it is.
+    - >-
+      A name in the wiki that opens that thing's own page there: most things a
+      card names have no page, and the player would walk from page to page and
+      never come back to the game.
+    - >-
+      Messages from screen to screen when a pick changes: each new screen adds a
+      message for each old one, and a screen that is closed misses it.
+    - >-
+      `ArchivePageRef` as the selection: most things a player can pick, like a
+      company or a household group, have no page in the Archive.
+    - >-
+      A bar only over the screen that shows: then the player learns what another
+      screen says of a thing by going there, which is what the bar is for.
+  consequences: |
+    A county can be picked before the atlas is read, and a picked county that
+    the atlas does not draw has no row and is drawn nowhere. The county under
+    the pointer is kept by its code too. Six systems no longer read the atlas.
+
+    A workplace could stay picked while the player stood in another county, and
+    Production went back to a county that it had kept for itself. Both are gone.
+    Opening a state on the map lets go of a workplace outside it. Back in
+    Production goes from a workplace to that workplace's own county, and a
+    workplace abroad has no county to go back to.
+
+    The ties plate and the money map follow the county the player stands in.
+    Before, each kept a county of its own: the plate went back to the
+    organization's county whenever it was turned, and the money map stayed on
+    the county it had opened with. Each still opens on the organization's county
+    when the player stands in none.
+
+    The bar takes the margin under every workspace, and 12 pixels of it. The
+    window asks for Wayne's classes wherever the player stands, and in the full
+    view for the payments of the turn, so both are read when their screens open,
+    and both are read again after every turn. A plant finds its company by one
+    small read, in the full view alone.
+
+    A member can say who they work for, so the organization's view now names the
+    company of our own workplace from the first turn. The session speaks
+    protocol 30, whose snapshot has `companies_there`.
+
+    The market's table shows the profit in an hour of the crews' work where it
+    showed the yearly profit over the price, because an hour withheld is what a
+    strike takes. The yield is on the company's page.
+
+    A county's money is told as what more came in or went out, over everybody
+    there. That is no gain of the pool on Money's page, which is the cash of the
+    businesses alone.
+  verification: |
+    The client's tests, whose map fixtures now stand in counties by code. Tests
+    of the selection itself, and one that picks a workplace in Production and
+    finds it marked on the map. Tests of what the bar says of a company, a plant,
+    a county and nothing, in both views, and of where each press goes. Tests of
+    the names on both pages, of what the bar says of a workplace that the
+    organization knows, and of the pick that goes along into the full view.
+    Tests of the company's page: that the six causes add up, that each view
+    lists the workplaces it may, that a press on a workplace picks it, and that
+    a call drafted there is the one that the card drafts. A test on the opening
+    game that the snapshot names the company of our own workplace and of those
+    investigated, and no other.

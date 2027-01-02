@@ -10,7 +10,8 @@ use babylon_persistence::ArchiveSubjectKind;
 
 use super::access;
 use crate::human_numbers;
-use crate::ui::dossier_compose::{DossierSegment, DossierTone};
+use crate::production;
+use crate::ui::dossier_compose::{DossierSegment, DossierTone, Named};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 
 /// The one decision question this card answers.
@@ -102,10 +103,13 @@ const fn standing(row: &BillStanding) -> i128 {
 
 /// One business: what is due as the next period opens, what is late and what was given up.
 fn standing_row(row: &BillStanding) -> Vec<DossierSegment> {
-    let mut segments = vec![access::segment(
-        format!("  {}", row.name),
-        DossierTone::BoneDim,
-    )];
+    let mut segments = vec![
+        access::segment("  ".to_owned(), DossierTone::BoneDim),
+        access::name(
+            production::business_name(&row.name),
+            Named::Workplace(row.site_id),
+        ),
+    ];
     for (words, micros, tone) in [
         ("due next period", row.due_micros, DossierTone::Bone),
         ("late", row.overdue_micros, DossierTone::Crimson),

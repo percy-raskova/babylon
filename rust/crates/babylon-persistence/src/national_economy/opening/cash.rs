@@ -8,7 +8,7 @@ use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, PublicAccountId};
 use std::collections::BTreeMap;
 
 /// The local name of a household's subject key: the name a cash row gives it.
@@ -17,6 +17,37 @@ fn name(subject: &StableElementKey) -> Option<&str> {
         StableElementKey::Node { local_name, .. } => Some(local_name.as_str()),
         _ => None,
     }
+}
+
+/// The support a public account has already paid as the game opens: the sum of `support` over the households of the
+/// side file whose support it pays. An ordinary period opens on support that a budget has paid, so the households
+/// hold it and the budget does not.
+pub(super) fn support_paid(builder: &Builder<'_>) -> Result<BTreeMap<PublicAccountId, Currency>> {
+    let rows: BTreeMap<&str, u64> = builder
+        .policy
+        .opening_custom
+        .iter()
+        .flat_map(|table| &table.cash)
+        .filter(|row| row.support > 0)
+        .map(|row| (row.household.as_str(), row.support))
+        .collect();
+    let mut paid = BTreeMap::new();
+    for household in &builder.opening.households {
+        let Some(support) = name(&household.subject).and_then(|local| rows.get(local)) else {
+            continue;
+        };
+        let payer = builder
+            .domain(
+                AccountId::Household(household.principal_id),
+                household.location,
+            )?
+            .public_account();
+        let sum = paid
+            .entry(payer)
+            .or_insert_with(|| Currency::from_micro_units(0));
+        *sum = super::sum_amount(*sum, Currency::from_micro_units(i128::from(*support)))?;
+    }
+    Ok(paid)
 }
 
 /// Sets every household account's opening money to its row of the side file; with no cash row nothing moves.
@@ -36,9 +67,10 @@ pub(super) fn apply(builder: &mut Builder<'_>) -> Result<()> {
     else {
         return Ok(());
     };
-    let mut micros: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut micros: BTreeMap<&str, i128> = BTreeMap::new();
     for row in rows {
-        if micros.insert(row.household.as_str(), row.micros).is_some() {
+        let held = i128::from(row.micros) + i128::from(row.support);
+        if micros.insert(row.household.as_str(), held).is_some() {
             return Err(NationalOpeningError::CashTwice(row.household.clone()));
         }
     }
@@ -59,7 +91,7 @@ pub(super) fn apply(builder: &mut Builder<'_>) -> Result<()> {
             }
             return Err(NationalOpeningError::MissingCash(local));
         };
-        household.opening_cash = Currency::from_micro_units(i128::from(*row));
+        household.opening_cash = Currency::from_micro_units(*row);
         taken.push(local);
     }
     for owners in owners_abroad {

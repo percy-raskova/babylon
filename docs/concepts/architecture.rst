@@ -889,6 +889,32 @@ rulings and displays durable acknowledgement before calling them submitted.
 Each next 28-day tick resolves accepted work or the saved standing routine.
 Draft notes and selection are separate presentation state and cannot execute.
 
+The release build enables ``babylon-client/local-narration``. Only the
+client requests local prose. The packaged launcher reads the player's
+choices and can start a separate download process without database
+credentials. The narrator uses a local ``llama.cpp`` server at ``127.0.0.1``.
+Factual reports remain available without the server. Narration has no
+authority over player actions, ticks, saves or replay. The model for City PD
+has its own switch and supplies decision odds to the runtime.
+
+The first dispatches cover calls to stop work, withdrawals and decisions
+to call or end a rent strike. The organizer must see the matching action
+and outcome in the current period. Only that action goes to the model.
+The client checks the headline, sentence and closing question before display.
+
+The organization article keeps separate histories for work and rent. The
+Archive supplies each report's date and citation. A call alone tells the
+reader neither who took part nor what anyone paid. A shared date cannot
+show which action came first. The glossary stays under human authorship.
+
+The client stores accepted wording in the player's data directory under
+``babylon/dispatches``. Each file identifies the edition, model, campaign,
+foundation, turn, close, actor, disclosure authority and receipt. On reopen,
+the client checks both the identity and the wording. A missing or invalid
+file cannot withhold a factual report. On a historical page the client can
+read the saved wording for a single matching grant at its original close.
+It never requests new prose for a past turn.
+
 The captured Designed collective, workplace committee and neighborhood group
 have independent authority and participant time commitments. Inquiry costs
 12 of the collective's 16 hours. Contact work costs 8. A participating partner

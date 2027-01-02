@@ -100,12 +100,16 @@ fn affordable(state: &MaterialCircuitState, request: &Request, price: i128) -> R
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
-    let purse = economy
-        .book
-        .cash(request.buyer)?
-        .micro_units()
-        .saturating_sub(request.floor.micro_units())
-        .max(0);
+    let purse = economy.book.cash(request.buyer)?.micro_units();
+    let purse = request.beside.map_or_else(
+        || request.purse(purse),
+        |(_, _, next)| {
+            purse
+                .saturating_sub(request.floor.micro_units())
+                .saturating_sub(next)
+                .max(0)
+        },
+    );
     Ok(u64::try_from(purse / price).unwrap_or(u64::MAX))
 }
 
@@ -195,6 +199,7 @@ pub(super) fn rematch(
                 tier: None,
                 most: None,
                 one_household: None,
+                beside: None,
             };
             receipts.push(admission::book_order(
                 state,

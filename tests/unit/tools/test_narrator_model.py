@@ -7,10 +7,10 @@ import hashlib
 import io
 import os
 import re
+import select
 import subprocess
 import sys
 import tarfile
-import time
 import urllib.error
 import urllib.request
 from dataclasses import replace
@@ -426,17 +426,16 @@ def test_only_shared_server_is_missing(tmp_path: Path, publisher: Publisher) -> 
 
 @pytest.mark.parametrize("stop", ["setting", "terminate", "launcher"])
 def test_player_can_stop_a_stalled_transfer(tmp_path: Path, stop: str) -> None:
-    # A dedicated child exercises the actual signal handlers. Its network transport
-    # is a blocked in-memory stream and its settings source is a local on/off file.
+    # The child signals its second read over a pipe. Only the real interruption
+    # handlers can release it, even when setup is slow on a busy runner.
     folder = _folder(tmp_path)
     server = decision_model.DecisionModel.under(folder).server
     server.parent.mkdir(parents=True)
     server.write_bytes(b"server")
     server.chmod(0o700)
     partial = folder / (narrator.FILENAME + ".part")
-    marker = tmp_path / "waiting"
     script = """
-import hashlib, importlib, os, sys, time, types
+import hashlib, importlib, os, signal, sys, types
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
@@ -456,8 +455,9 @@ class Stalled:
         if not hasattr(self, "sent"):
             self.sent = True
             return b"GGUF"
-        Path("waiting").touch()
-        time.sleep(60)
+        print("waiting", flush=True)
+        while True:
+            signal.pause()
 model._open = lambda *args, **kwargs: Stalled()
 # Simulate reparenting, including during a blocked HTTP read.
 parent = os.getppid()
@@ -475,12 +475,12 @@ raise SystemExit(model.main())
         ],
         cwd=tmp_path,
         env={"HOME": str(tmp_path)},
+        stdout=subprocess.PIPE,
     )
+    assert child.stdout is not None
     try:
-        deadline = time.monotonic() + 10
-        while not marker.exists() and time.monotonic() < deadline and child.poll() is None:
-            time.sleep(0.02)
-        assert marker.exists()
+        readable, _, _ = select.select([child.stdout], [], [], 10)
+        assert readable and child.stdout.readline() == b"waiting\n"
         if stop == "setting":
             (tmp_path / "off").touch()
         elif stop == "launcher":
@@ -491,6 +491,7 @@ raise SystemExit(model.main())
         assert partial.read_bytes() == b"GGUF"
         assert not (folder / narrator.FILENAME).exists()
     finally:
+        child.stdout.close()
         if child.poll() is None:
             child.kill()
             child.wait(timeout=3)

@@ -328,8 +328,8 @@ def test_dev_selection_runs_every_target_but_the_slow_ones() -> None:
     arguments = rust_test_report.target_arguments(_dev_metadata(), dev=True)
 
     assert arguments[:2] == ["--lib", "--bins"]
-    assert set(arguments[2::2]) == {"--test"}
-    assert arguments[3::2] == ["canonical_vectors", "new_contract", "new_rule"]
+    # One argument per program keeps the workspace under the host's argument limit.
+    assert arguments[2:] == ["--test=canonical_vectors", "--test=new_contract", "--test=new_rule"]
 
 
 @pytest.mark.parametrize("dev", [False, True])
@@ -343,7 +343,7 @@ def test_the_two_parts_of_a_run_are_the_run(dev: bool) -> None:
     ]
     assert parts[0] == ["--lib", "--bins"]
     assert parts[0] + parts[1] == whole
-    slow = {name for names in rust_test_report.SLOW_TARGETS.values() for name in names}
+    slow = {f"--test={name}" for names in rust_test_report.SLOW_TARGETS.values() for name in names}
     assert slow.isdisjoint(whole) if dev else slow <= set(whole)
 
 

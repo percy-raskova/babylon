@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from tools.pr_policy import SCOPED_CI_CHECKS
 
 ROOT = Path(__file__).resolve().parents[3]
 AUTOMATION_ROOTS = (ROOT / ".github" / "actions", ROOT / ".github" / "workflows")
@@ -132,6 +133,7 @@ def test_codeql_scans_pull_requests_and_protected_branches_with_least_privilege(
         {"language": "actions", "build-mode": "none"},
         {"language": "javascript-typescript", "build-mode": "none"},
     ]
+    assert all("if" not in step for step in (analyze, init, upload))
     assert init["with"]["languages"] == "${{ matrix.language }}"
     assert init["with"]["build-mode"] == "${{ matrix.build-mode }}"
     assert init["with"]["queries"] == "security-extended"
@@ -157,6 +159,14 @@ def test_codeql_scans_pull_requests_and_protected_branches_with_least_privilege(
         "category": "/language:${{ matrix.language }}",
         "upload": "always",
     }
+
+
+def test_the_merge_command_knows_every_job_that_a_small_change_skips() -> None:
+    """A job with a new name would refuse each pull request that rightly skips it."""
+    jobs = _workflow("ci.yml")["jobs"].values()
+    skippable = {job["name"] for job in jobs if "needs.scope.outputs" in str(job.get("if"))}
+    assert len(skippable) == 5
+    assert skippable <= SCOPED_CI_CHECKS
 
 
 def test_pages_write_permissions_exist_only_on_the_deploy_job() -> None:
